@@ -30,8 +30,13 @@ class CardAttribute
     #[Groups(["search_card", "card_attribute_list", "card_info"])]
     private ?string $name = null;
 
+    #[OA\Property(description: "French name of the Attribute", type: "string", maxLength: 255, nullable: true)]
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(["search_card", "card_attribute_list", "card_info"])]
+    private ?string $nameFr = null;
+
     #[OA\Property(description: "Slugify name of the Attribute", type: "string", maxLength: 255, nullable: false)]
-    #[ORM\Column(length: 255)]
+    #[ORM\Column(length: 255, unique: true)]
     #[Groups(["search_card", "card_attribute_list", "card_info"])]
     private ?string $slugName = null;
 
@@ -48,6 +53,18 @@ class CardAttribute
     public function setName(string $name): static
     {
         $this->name = $name;
+
+        return $this;
+    }
+
+    public function getNameFr(): ?string
+    {
+        return $this->nameFr;
+    }
+
+    public function setNameFr(?string $nameFr): static
+    {
+        $this->nameFr = $nameFr;
 
         return $this;
     }

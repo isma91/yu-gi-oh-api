@@ -36,14 +36,12 @@ class File implements FileInterface
     {
         [
             "uuid" => $uuid,
-            "idYGO" => $idYGO,
             "name" => $name
         ] = $option;
         $fileFullPath = sprintf(
-            '%s/%s/%s/%s',
-                $this->param->get($this->prefixArray[$prefix]),
+            '%s/%s/%s',
+            $this->param->get($this->prefixArray[$prefix]),
             $uuid,
-            $idYGO,
             $name
         );
         return ($this->filesystem->exists($fileFullPath) === FALSE) ? $this->getDefaultFilePath() : $fileFullPath;

@@ -30,8 +30,13 @@ class SubType
     #[Groups(["search_card", "sub_type_list", "card_info"])]
     private ?string $name = null;
 
+    #[OA\Property(description: "French name of the SubType", type: "string", maxLength: 255, nullable: true)]
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(["search_card", "sub_type_list", "card_info"])]
+    private ?string $nameFr = null;
+
     #[OA\Property(description: "Slugify name of the SubType", type: "string", maxLength: 255, nullable: false)]
-    #[ORM\Column(length: 255)]
+    #[ORM\Column(length: 255, unique: true)]
     #[Groups(["search_card", "sub_type_list", "card_info"])]
     private ?string $slugName = null;
 
@@ -60,6 +65,18 @@ class SubType
     public function setName(string $name): static
     {
         $this->name = $name;
+
+        return $this;
+    }
+
+    public function getNameFr(): ?string
+    {
+        return $this->nameFr;
+    }
+
+    public function setNameFr(?string $nameFr): static
+    {
+        $this->nameFr = $nameFr;
 
         return $this;
     }

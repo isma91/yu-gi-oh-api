@@ -9,7 +9,7 @@ use Symfony\Component\Serializer\Annotation\Groups;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
-    description: "An Archetype is a group of cards that are supported due to their name. A Card can only have one Archetype."
+    description: "An Archetype is a group of cards that are supported due to their name. A Card can have multiple Archetype, like Tearlaments Kashtira."
 )]
 #[ORM\Entity(repositoryClass: ArchetypeRepository::class)]
 class Archetype
@@ -29,7 +29,7 @@ class Archetype
     private ?string $name = null;
 
     #[OA\Property(description: "Slugify name of the Archetype", type: "string", maxLength: 255, nullable: false)]
-    #[ORM\Column(length: 255)]
+    #[ORM\Column(length: 255, unique: true)]
     #[Groups(["archetype_list", "card_info"])]
     private ?string $slugName = null;
 

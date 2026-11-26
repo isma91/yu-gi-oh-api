@@ -25,58 +25,41 @@ class Set
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(["card_info", "set_search", "set_info", "search_card", "collection_info"])]
+    #[Groups(["card_info", "set_search", "set_info", "search_card"])]
     private ?int $id = null;
 
-    #[OA\Property(
-        description: "Code name of the Set, can be a duplicate",
-        type: "string",
-        maxLength: 255,
-        nullable: false
-    )]
+    #[OA\Property(description: "Code of the Set, can be a duplicate", type: "string", maxLength: 255, nullable: false)]
     #[ORM\Column(length: 255)]
-    #[Groups(["card_info", "set_search", "set_info", "search_card", "collection_info"])]
+    #[Groups(["card_info", "set_search", "set_info", "search_card"])]
     private ?string $code = null;
 
-    #[OA\Property(description: "Name of the Set, always unique", type: "string", nullable: false)]
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["card_info", "set_search", "set_info", "search_card", "collection_info"])]
+    #[OA\Property(description: "Name of the Set, always unique", type: "string", maxLength: 255, nullable: false)]
+    #[ORM\Column(length: 255, unique: true)]
+    #[Groups(["card_info", "set_search", "set_info", "search_card"])]
     private ?string $name = null;
 
-    #[OA\Property(description: "Slugify name of the Set", type: "string", nullable: false)]
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["card_info", "set_search", "set_info", "search_card", "collection_info"])]
+    #[OA\Property(description: "Slugify name of the Set", type: "string", maxLength: 255, nullable: false)]
+    #[ORM\Column(length: 255)]
+    #[Groups(["card_info", "set_search", "set_info", "search_card"])]
     private ?string $slugName = null;
 
+    #[OA\Property(description: "Number of Card in the Set", type: "integer", nullable: true)]
     #[ORM\Column(nullable: true)]
     #[Groups(["set_search", "set_info"])]
     private ?int $nbCard = null;
 
-    #[OA\Property(
-        description: "All Card Set of the Set",
-        type: "array",
-        items: new OA\Items(
-            oneOf: [
-                new OA\Schema(ref: "#/components/schemas/SetInfoCardSet"),
-            ]
-        ),
-    )]
-    #[ORM\ManyToMany(
-        targetEntity: CardSet::class,
-        mappedBy: 'sets',
-        cascade: ['persist']
-    )]
-    #[Groups(["set_info"])]
-    private Collection $cardSets;
-
-    #[OA\Property(description: "Release date of the Set", type: "string", format: "date-time", nullable: true)]
+    #[OA\Property(description: "TCG release date of the Set", type: "string", format: "date-time", nullable: true)]
     #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
     #[Groups(["card_info", "set_search", "set_info", "search_card"])]
     private ?DateTimeInterface $releaseDate = null;
 
+    #[ORM\OneToMany(mappedBy: 'set', targetEntity: CardPrint::class)]
+    #[Groups(["set_info"])]
+    private Collection $prints;
+
     public function __construct()
     {
-        $this->cardSets = new ArrayCollection();
+        $this->prints = new ArrayCollection();
     }
 
     public function getId(): ?int
@@ -132,33 +115,6 @@ class Set
         return $this;
     }
 
-    /**
-     * @return Collection<int, CardSet>
-     */
-    public function getCardSets(): Collection
-    {
-        return $this->cardSets;
-    }
-
-    public function addCardSet(CardSet $cardSet): static
-    {
-        if (!$this->cardSets->contains($cardSet)) {
-            $this->cardSets->add($cardSet);
-            $cardSet->addSet($this);
-        }
-
-        return $this;
-    }
-
-    public function removeCardSet(CardSet $cardSet): static
-    {
-        if ($this->cardSets->removeElement($cardSet)) {
-            $cardSet->removeSet($this);
-        }
-
-        return $this;
-    }
-
     public function getReleaseDate(): ?DateTimeInterface
     {
         return $this->releaseDate;
@@ -169,5 +125,13 @@ class Set
         $this->releaseDate = $releaseDate;
 
         return $this;
+    }
+
+    /**
+     * @return Collection<int, CardPrint>
+     */
+    public function getPrints(): Collection
+    {
+        return $this->prints;
     }
 }

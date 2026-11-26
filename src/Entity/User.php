@@ -33,12 +33,8 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[Groups([
         "user_login",
         "user_list",
-        "deck_user_list",
-        "deck_info",
         "card_info",
         "user_basic_info",
-        "collection_user_list",
-        "collection_info",
         "user_admin_list",
         "user_admin_info"
     ])]
@@ -50,31 +46,12 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column]
     private ?string $password = null;
 
-    #[OA\Property(
-        description: "All Deck of the User",
-        type: "array",
-        items: new OA\Items(
-            oneOf: [
-                new OA\Schema(ref: "#/components/schemas/UserBasicDeckInfo"),
-            ]
-        ),
-    )]
-    #[ORM\OneToMany(mappedBy: 'user', targetEntity: Deck::class)]
-    #[Groups(["user_basic_info"])]
-    private Collection $decks;
-
-    #[ORM\OneToMany(mappedBy: 'user', targetEntity: CardCollection::class)]
-    #[Groups(["user_basic_info"])]
-    private Collection $cardCollections;
-
     #[ORM\OneToMany(mappedBy: 'user', targetEntity: UserToken::class)]
     #[Groups(["user_admin_info", "user_token_info"])]
     private Collection $userTokens;
 
     public function __construct()
     {
-        $this->decks = new ArrayCollection();
-        $this->cardCollections = new ArrayCollection();
         $this->userTokens = new ArrayCollection();
     }
 
@@ -179,66 +156,6 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function getUpdatedAt(): DateTime
     {
         return $this->updatedAt;
-    }
-
-    /**
-     * @return Collection<int, Deck>
-     */
-    public function getDecks(): Collection
-    {
-        return $this->decks;
-    }
-
-    public function addDeck(Deck $deck): static
-    {
-        if (!$this->decks->contains($deck)) {
-            $this->decks->add($deck);
-            $deck->setUser($this);
-        }
-
-        return $this;
-    }
-
-    public function removeDeck(Deck $deck): static
-    {
-        if ($this->decks->removeElement($deck)) {
-            // set the owning side to null (unless already changed)
-            if ($deck->getUser() === $this) {
-                $deck->setUser(null);
-            }
-        }
-
-        return $this;
-    }
-
-    /**
-     * @return Collection<int, CardCollection>
-     */
-    public function getCardCollections(): Collection
-    {
-        return $this->cardCollections;
-    }
-
-    public function addCardCollection(CardCollection $cardCollection): static
-    {
-        if (!$this->cardCollections->contains($cardCollection)) {
-            $this->cardCollections->add($cardCollection);
-            $cardCollection->setUser($this);
-        }
-
-        return $this;
-    }
-
-    public function removeCardCollection(CardCollection $cardCollection): static
-    {
-        if ($this->cardCollections->removeElement($cardCollection)) {
-            // set the owning side to null (unless already changed)
-            if ($cardCollection->getUser() === $this) {
-                $cardCollection->setUser(null);
-            }
-        }
-
-        return $this;
     }
 
     /**

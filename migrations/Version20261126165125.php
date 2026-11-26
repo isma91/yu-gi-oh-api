@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DoctrineMigrations;
+
+use Doctrine\DBAL\Schema\Schema;
+use Doctrine\Migrations\AbstractMigration;
+
+/**
+ * Auto-generated Migration: Please modify to your needs!
+ */
+final class Version20261126165125 extends AbstractMigration
+{
+    public function getDescription(): string
+    {
+        return '';
+    }
+
+    public function up(Schema $schema): void
+    {
+        // this up() migration is auto-generated, please modify it to your needs
+        $this->addSql('CREATE TABLE archetype (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_E1D5BCE3C6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card (id INT AUTO_INCREMENT NOT NULL, category_id INT NOT NULL, sub_category_id INT DEFAULT NULL, type_id INT DEFAULT NULL, attribute_id INT DEFAULT NULL, uuid BINARY(16) NOT NULL COMMENT \'(DC2Type:uuid)\', konami_id INT DEFAULT NULL, ygoprodeck_id INT NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, description LONGTEXT NOT NULL, slug_description LONGTEXT NOT NULL, pendulum_description LONGTEXT DEFAULT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name_fr VARCHAR(255) DEFAULT NULL, description_fr LONGTEXT DEFAULT NULL, slug_description_fr LONGTEXT DEFAULT NULL, pendulum_description_fr LONGTEXT DEFAULT NULL, level INT DEFAULT NULL, card_rank INT DEFAULT NULL, link_rating INT DEFAULT NULL, pendulum_scale INT DEFAULT NULL, atk INT DEFAULT NULL, is_atk_unknown TINYINT(1) DEFAULT 0 NOT NULL, def INT DEFAULT NULL, is_def_unknown TINYINT(1) DEFAULT 0 NOT NULL, is_effect TINYINT(1) DEFAULT NULL, is_pendulum TINYINT(1) DEFAULT 0 NOT NULL, tcg_release_date DATE DEFAULT NULL, ocg_release_date DATE DEFAULT NULL, source_hash VARCHAR(64) DEFAULT NULL, removed_at DATETIME DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_161498D3D17F50A6 (uuid), UNIQUE INDEX UNIQ_161498D3975945D0 (konami_id), UNIQUE INDEX UNIQ_161498D3519CE9 (ygoprodeck_id), INDEX IDX_161498D312469DE2 (category_id), INDEX IDX_161498D3F7BFE87C (sub_category_id), INDEX IDX_161498D3C54C8C93 (type_id), INDEX IDX_161498D3B6E62EFA (attribute_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_sub_type (card_id INT NOT NULL, sub_type_id INT NOT NULL, INDEX IDX_1279066B4ACC9A20 (card_id), INDEX IDX_1279066BBA94D067 (sub_type_id), PRIMARY KEY(card_id, sub_type_id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_archetype (card_id INT NOT NULL, archetype_id INT NOT NULL, INDEX IDX_95DD5FB74ACC9A20 (card_id), INDEX IDX_95DD5FB7732C6CC7 (archetype_id), PRIMARY KEY(card_id, archetype_id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_link_arrow (card_id INT NOT NULL, link_arrow_id INT NOT NULL, INDEX IDX_1BFE2FEE4ACC9A20 (card_id), INDEX IDX_1BFE2FEEFD5E16D6 (link_arrow_id), PRIMARY KEY(card_id, link_arrow_id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_attribute (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_8E720CAFC6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_format (id INT AUTO_INCREMENT NOT NULL, card_id INT NOT NULL, format_id INT NOT NULL, ban_status VARCHAR(20) DEFAULT NULL, INDEX IDX_AC8521AB4ACC9A20 (card_id), INDEX IDX_AC8521ABD629F605 (format_id), UNIQUE INDEX UNIQ_AC8521AB4ACC9A20D629F605 (card_id, format_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_picture (id INT AUTO_INCREMENT NOT NULL, card_id INT NOT NULL, uuid BINARY(16) NOT NULL COMMENT \'(DC2Type:uuid)\', picture LONGTEXT DEFAULT NULL, picture_small LONGTEXT DEFAULT NULL, artwork LONGTEXT DEFAULT NULL, id_ygo INT NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_41C1C5FFD17F50A6 (uuid), UNIQUE INDEX UNIQ_41C1C5FFCD74E33E (id_ygo), INDEX IDX_41C1C5FF4ACC9A20 (card_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_print (id INT AUTO_INCREMENT NOT NULL, card_id INT NOT NULL, set_id INT DEFAULT NULL, rarity_id INT DEFAULT NULL, code VARCHAR(50) NOT NULL, language VARCHAR(2) NOT NULL, release_date DATE DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, INDEX IDX_2DE28DA04ACC9A20 (card_id), INDEX IDX_2DE28DA010FB0D18 (set_id), INDEX IDX_2DE28DA0F3747573 (rarity_id), UNIQUE INDEX UNIQ_2DE28DA04ACC9A2077153098F3747573D4DB71B5 (card_id, code, rarity_id, language), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_text_history (id INT AUTO_INCREMENT NOT NULL, card_id INT NOT NULL, language VARCHAR(2) NOT NULL, name VARCHAR(255) NOT NULL, description LONGTEXT NOT NULL, pendulum_description LONGTEXT DEFAULT NULL, replaced_at DATETIME NOT NULL, INDEX IDX_1326F1714ACC9A20 (card_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE category (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_64C19C1C6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE category_sub_category (category_id INT NOT NULL, sub_category_id INT NOT NULL, INDEX IDX_6634D40A12469DE2 (category_id), INDEX IDX_6634D40AF7BFE87C (sub_category_id), PRIMARY KEY(category_id, sub_category_id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE country (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, alpha2 VARCHAR(2) NOT NULL, alpha3 VARCHAR(3) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE database_ygo (id INT AUTO_INCREMENT NOT NULL, database_version DOUBLE PRECISION NOT NULL, last_update DATETIME NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE format (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_DEBA72DFC6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE link_arrow (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_778CB2E0C6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE maxmind_version (id INT AUTO_INCREMENT NOT NULL, asn DATETIME DEFAULT NULL, country DATETIME DEFAULT NULL, city DATETIME DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE rarity (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, code VARCHAR(20) DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_B7C0BE46C6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE `set` (id INT AUTO_INCREMENT NOT NULL, code VARCHAR(255) NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, nb_card INT DEFAULT NULL, release_date DATE DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_E61425DC5E237E06 (name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE sub_category (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_BCE3F798C6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE sub_type (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_AB48C8E8C6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE type (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_8CDE5729C6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE user (id INT AUTO_INCREMENT NOT NULL, username VARCHAR(180) NOT NULL, roles JSON NOT NULL COMMENT \'(DC2Type:json)\', password VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, deleted_at DATETIME DEFAULT NULL, UNIQUE INDEX UNIQ_8D93D649F85E0677 (username), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE user_token (id INT AUTO_INCREMENT NOT NULL, user_id INT NOT NULL, token LONGTEXT NOT NULL, expirated_at DATETIME NOT NULL, nb_usage INT NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, deleted_at DATETIME DEFAULT NULL, INDEX IDX_BDF55A63A76ED395 (user_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE user_tracking (id INT AUTO_INCREMENT NOT NULL, user_token_id INT NOT NULL, info JSON NOT NULL COMMENT \'(DC2Type:json)\', route LONGTEXT DEFAULT NULL, fingerprint LONGTEXT NOT NULL, uuid BINARY(16) NOT NULL COMMENT \'(DC2Type:uuid)\', created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, INDEX IDX_48F1861CA15303B9 (user_token_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('ALTER TABLE card ADD CONSTRAINT FK_161498D312469DE2 FOREIGN KEY (category_id) REFERENCES category (id)');
+        $this->addSql('ALTER TABLE card ADD CONSTRAINT FK_161498D3F7BFE87C FOREIGN KEY (sub_category_id) REFERENCES sub_category (id)');
+        $this->addSql('ALTER TABLE card ADD CONSTRAINT FK_161498D3C54C8C93 FOREIGN KEY (type_id) REFERENCES type (id)');
+        $this->addSql('ALTER TABLE card ADD CONSTRAINT FK_161498D3B6E62EFA FOREIGN KEY (attribute_id) REFERENCES card_attribute (id)');
+        $this->addSql('ALTER TABLE card_sub_type ADD CONSTRAINT FK_1279066B4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_sub_type ADD CONSTRAINT FK_1279066BBA94D067 FOREIGN KEY (sub_type_id) REFERENCES sub_type (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_archetype ADD CONSTRAINT FK_95DD5FB74ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_archetype ADD CONSTRAINT FK_95DD5FB7732C6CC7 FOREIGN KEY (archetype_id) REFERENCES archetype (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_link_arrow ADD CONSTRAINT FK_1BFE2FEE4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_link_arrow ADD CONSTRAINT FK_1BFE2FEEFD5E16D6 FOREIGN KEY (link_arrow_id) REFERENCES link_arrow (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_format ADD CONSTRAINT FK_AC8521AB4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_format ADD CONSTRAINT FK_AC8521ABD629F605 FOREIGN KEY (format_id) REFERENCES format (id)');
+        $this->addSql('ALTER TABLE card_picture ADD CONSTRAINT FK_41C1C5FF4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id)');
+        $this->addSql('ALTER TABLE card_print ADD CONSTRAINT FK_2DE28DA04ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_print ADD CONSTRAINT FK_2DE28DA010FB0D18 FOREIGN KEY (set_id) REFERENCES `set` (id)');
+        $this->addSql('ALTER TABLE card_print ADD CONSTRAINT FK_2DE28DA0F3747573 FOREIGN KEY (rarity_id) REFERENCES rarity (id)');
+        $this->addSql('ALTER TABLE card_text_history ADD CONSTRAINT FK_1326F1714ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE category_sub_category ADD CONSTRAINT FK_6634D40A12469DE2 FOREIGN KEY (category_id) REFERENCES category (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE category_sub_category ADD CONSTRAINT FK_6634D40AF7BFE87C FOREIGN KEY (sub_category_id) REFERENCES sub_category (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE user_token ADD CONSTRAINT FK_BDF55A63A76ED395 FOREIGN KEY (user_id) REFERENCES user (id)');
+        $this->addSql('ALTER TABLE user_tracking ADD CONSTRAINT FK_48F1861CA15303B9 FOREIGN KEY (user_token_id) REFERENCES user_token (id)');
+    }
+
+    public function down(Schema $schema): void
+    {
+        // this down() migration is auto-generated, please modify it to your needs
+        $this->addSql('ALTER TABLE card DROP FOREIGN KEY FK_161498D312469DE2');
+        $this->addSql('ALTER TABLE card DROP FOREIGN KEY FK_161498D3F7BFE87C');
+        $this->addSql('ALTER TABLE card DROP FOREIGN KEY FK_161498D3C54C8C93');
+        $this->addSql('ALTER TABLE card DROP FOREIGN KEY FK_161498D3B6E62EFA');
+        $this->addSql('ALTER TABLE card_sub_type DROP FOREIGN KEY FK_1279066B4ACC9A20');
+        $this->addSql('ALTER TABLE card_sub_type DROP FOREIGN KEY FK_1279066BBA94D067');
+        $this->addSql('ALTER TABLE card_archetype DROP FOREIGN KEY FK_95DD5FB74ACC9A20');
+        $this->addSql('ALTER TABLE card_archetype DROP FOREIGN KEY FK_95DD5FB7732C6CC7');
+        $this->addSql('ALTER TABLE card_link_arrow DROP FOREIGN KEY FK_1BFE2FEE4ACC9A20');
+        $this->addSql('ALTER TABLE card_link_arrow DROP FOREIGN KEY FK_1BFE2FEEFD5E16D6');
+        $this->addSql('ALTER TABLE card_format DROP FOREIGN KEY FK_AC8521AB4ACC9A20');
+        $this->addSql('ALTER TABLE card_format DROP FOREIGN KEY FK_AC8521ABD629F605');
+        $this->addSql('ALTER TABLE card_picture DROP FOREIGN KEY FK_41C1C5FF4ACC9A20');
+        $this->addSql('ALTER TABLE card_print DROP FOREIGN KEY FK_2DE28DA04ACC9A20');
+        $this->addSql('ALTER TABLE card_print DROP FOREIGN KEY FK_2DE28DA010FB0D18');
+        $this->addSql('ALTER TABLE card_print DROP FOREIGN KEY FK_2DE28DA0F3747573');
+        $this->addSql('ALTER TABLE card_text_history DROP FOREIGN KEY FK_1326F1714ACC9A20');
+        $this->addSql('ALTER TABLE category_sub_category DROP FOREIGN KEY FK_6634D40A12469DE2');
+        $this->addSql('ALTER TABLE category_sub_category DROP FOREIGN KEY FK_6634D40AF7BFE87C');
+        $this->addSql('ALTER TABLE user_token DROP FOREIGN KEY FK_BDF55A63A76ED395');
+        $this->addSql('ALTER TABLE user_tracking DROP FOREIGN KEY FK_48F1861CA15303B9');
+        $this->addSql('DROP TABLE archetype');
+        $this->addSql('DROP TABLE card');
+        $this->addSql('DROP TABLE card_sub_type');
+        $this->addSql('DROP TABLE card_archetype');
+        $this->addSql('DROP TABLE card_link_arrow');
+        $this->addSql('DROP TABLE card_attribute');
+        $this->addSql('DROP TABLE card_format');
+        $this->addSql('DROP TABLE card_picture');
+        $this->addSql('DROP TABLE card_print');
+        $this->addSql('DROP TABLE card_text_history');
+        $this->addSql('DROP TABLE category');
+        $this->addSql('DROP TABLE category_sub_category');
+        $this->addSql('DROP TABLE country');
+        $this->addSql('DROP TABLE database_ygo');
+        $this->addSql('DROP TABLE format');
+        $this->addSql('DROP TABLE link_arrow');
+        $this->addSql('DROP TABLE maxmind_version');
+        $this->addSql('DROP TABLE rarity');
+        $this->addSql('DROP TABLE `set`');
+        $this->addSql('DROP TABLE sub_category');
+        $this->addSql('DROP TABLE sub_type');
+        $this->addSql('DROP TABLE type');
+        $this->addSql('DROP TABLE user');
+        $this->addSql('DROP TABLE user_token');
+        $this->addSql('DROP TABLE user_tracking');
+    }
+}

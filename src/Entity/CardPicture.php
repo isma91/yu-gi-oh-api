@@ -7,6 +7,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Gedmo\Timestampable\Traits\TimestampableEntity;
 use Symfony\Component\Serializer\Annotation\Groups;
+use Symfony\Component\Uid\Uuid;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
@@ -22,8 +23,12 @@ class CardPicture
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(["search_card", "card_info", "collection_info"])]
+    #[Groups(["search_card", "card_info"])]
     private ?int $id = null;
+
+    #[OA\Property(description: "Public unique identifier of the CardPicture, also its storage folder", type: "string", nullable: false)]
+    #[ORM\Column(type: 'uuid', unique: true)]
+    private ?Uuid $uuid = null;
 
     #[OA\Property(description: "file name of the classic picture", type: "string", nullable: true)]
     #[ORM\Column(type: Types::TEXT, nullable: true)]
@@ -42,38 +47,30 @@ class CardPicture
     private ?Card $card = null;
 
     #[OA\Property(description: "Unique identifier from remote api", type: "integer", nullable: false)]
-    #[ORM\Column]
+    #[ORM\Column(unique: true)]
     private ?int $idYGO = null;
+
+    public function __construct()
+    {
+        $this->uuid = Uuid::v7();
+    }
 
     public function getId(): ?int
     {
         return $this->id;
     }
 
-    /**
-     * @param string|null $string
-     * @return string|null
-     */
-    private function _getUrl(?string $string): ?string
+    public function getUuid(): ?Uuid
     {
-        $url = NULL;
-        $cardEntity = $this->card;
-        $pictureIdYGO = $this->idYGO;
-        if ($string !== NULL && $cardEntity !== NULL && $pictureIdYGO !== NULL) {
-            $cardEntityUuid = $cardEntity->getUuid();
-            if ($cardEntityUuid === NULL) {
-                return NULL;
-            }
-            $url = sprintf(
-                "/%s/%s/%s/%s/%s",
-                self::CARD_PICTURE_ROUTE_BASE,
-                "display",
-                $cardEntityUuid->__toString(),
-                $pictureIdYGO,
-                $string
-            );
+        return $this->uuid;
+    }
+
+    private function _getUrl(?string $fileName): ?string
+    {
+        if ($fileName === NULL || $this->uuid === NULL) {
+            return NULL;
         }
-        return $url;
+        return sprintf("/%s/display/%s/%s", self::CARD_PICTURE_ROUTE_BASE, $this->uuid->toRfc4122(), $fileName);
     }
 
     #[OA\Property(description: "get url for the classic picture", type: "string", nullable: true)]
@@ -96,7 +93,7 @@ class CardPicture
     }
 
     #[OA\Property(description: "get url for the small picture", type: "string", nullable: true)]
-    #[Groups(["search_card", "card_info", "collection_info"])]
+    #[Groups(["search_card", "card_info"])]
     public function getPictureSmallUrl(): ?string
     {
         return $this->_getUrl($this->pictureSmall);

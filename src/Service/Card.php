@@ -47,25 +47,7 @@ class Card
                 $response["error"] = "No user found.";
                 return $response;
             }
-            $isAdmin = $this->customGenericService->checkIfUserIsAdmin($user);
-            $cardSerialize = $this->customGenericService->getInfoSerialize([$card], ["card_info"])[0];
-            $decksSerialize = $this->customGenericService->getInfoSerialize($card->getDecks()->toArray(), ["card_info"]);
-            $deckList = [];
-            foreach ($decksSerialize as $deckInfo) {
-                [
-                    "isPublic" => $isPublic,
-                    "user" => $deckUser
-                ] = $deckInfo;
-                if (empty($deckUser) === TRUE) {
-                    continue;
-                }
-                if ($isAdmin === FALSE && $isPublic === FALSE && $deckUser["username"] !== $user->getUsername()) {
-                    continue;
-                }
-                $deckList[] = $deckInfo;
-            }
-            $cardSerialize["decks"] = $deckList;
-            $response["card"] = $cardSerialize;
+            $response["card"] = $this->customGenericService->getInfoSerialize([$card], ["card_info"])[0];
             $this->customGenericService->addInfoLogFromDebugBacktrace();
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
