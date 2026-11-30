@@ -39,17 +39,10 @@ class Set
         $response = [...$this->customGenericService->getEmptyReturnResponse(), "set" => []];
         try {
             $setSerialize = $this->customGenericService->getInfoSerialize([$set], ["set_info"])[0];
-            foreach ($set->getPrints() as $key => $print) {
-                $cardSerialize = $this->customGenericService->getInfoSerialize([$print->getCard()], ["card_info"])[0];
-                $cardSerializePicture = [];
-                $cardSerializePictures = $cardSerialize["pictures"];
-                if (empty($cardSerializePictures) === FALSE) {
-                    $cardSerializePicture = $cardSerializePictures[0];
-                }
-                unset($cardSerialize["pictures"]);
-                $cardSerialize["picture"] = $cardSerializePicture;
-                $setSerialize["prints"][$key]["card"] = $cardSerialize;
-            }
+            $setSerialize["prints"] = $this->customGenericService->getInfoSerialize(
+                $set->getPrints()->toArray(),
+                ["set_info", "card_random_info"]
+            );
             $response["set"] = $setSerialize;
             $this->customGenericService->addInfoLogFromDebugBacktrace();
         } catch (Exception $e) {

@@ -22,4 +22,9 @@ class ORM extends AbstractORM
     {
         return $this->repository->findRandom();
     }
+
+    public function findInfoByUuid(string $uuid): ?Card
+    {
+        return $this->repository->findInfoByUuid($uuid);
+    }
 }

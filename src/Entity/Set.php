@@ -54,7 +54,6 @@ class Set
     private ?DateTimeInterface $releaseDate = null;
 
     #[ORM\OneToMany(mappedBy: 'set', targetEntity: CardPrint::class)]
-    #[Groups(["set_info"])]
     private Collection $prints;
 
     public function __construct()

@@ -2,11 +2,12 @@
 
 namespace App\Service;
 
-use App\Entity\CardPicture as CardPictureEntity;
 use App\Service\Tool\CardPicture\File as CardPictureFileService;
 
 class CardPicture
 {
+    private const FILE_NAME_PATTERN = "/^(picture|picture_small|artwork)\\.(jpg|jpeg|png|webp)$/";
+
     private CardPictureFileService $cardPictureFileService;
 
     public function __construct(CardPictureFileService $cardPictureFileService)
@@ -14,14 +15,16 @@ class CardPicture
         $this->cardPictureFileService = $cardPictureFileService;
     }
 
-    public function getPicture(CardPictureEntity $cardPicture, string $name): string
+    /**
+     * Files are stored by CardPicture uuid with fixed names, no database needed to serve them
+     */
+    public function getPicture(string $uuid, string $name): string
     {
-        $fileNames = [$cardPicture->getPicture(), $cardPicture->getPictureSmall(), $cardPicture->getArtwork()];
-        if (in_array($name, $fileNames, TRUE) === FALSE) {
+        if (preg_match(self::FILE_NAME_PATTERN, $name) !== 1) {
             return $this->cardPictureFileService->getDefaultFilePath();
         }
         return $this->cardPictureFileService->getFilePath("picture", [
-            "uuid" => $cardPicture->getUuid()->toRfc4122(),
+            "uuid" => $uuid,
             "name" => $name,
         ]);
     }

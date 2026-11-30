@@ -25,6 +25,26 @@ class SetRepository extends ServiceEntityRepository
     }
 
     /**
+     * Set with its prints, their rarity and a summary of each card in one query
+     */
+    public function findInfo(int $id): ?Set
+    {
+        return $this->createQueryBuilder("s")
+            ->addSelect("p", "r", "c", "t", "pic")
+            ->leftJoin("s.prints", "p")
+            ->leftJoin("p.rarity", "r")
+            ->leftJoin("p.card", "c")
+            ->leftJoin("c.translations", "t")
+            ->leftJoin("c.pictures", "pic")
+            ->where("s.id = :id")
+            ->setParameter("id", $id)
+            ->orderBy("p.language", "ASC")
+            ->addOrderBy("p.code", "ASC")
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
      * @param QueryBuilder $qb
      * @param array $filter
      * @return QueryBuilder

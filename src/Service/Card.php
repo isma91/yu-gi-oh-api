@@ -71,14 +71,7 @@ class Card
             "card" => NULL,
         ];
         try {
-            $card = NULL;
-            $count = 0;
-            $countMax = 50;
-            //try to find a Card or after $countMax attempt
-            while ($card === NULL && $count <= $countMax) {
-                $card = $this->cardORMService->findRandom();
-                $count++;
-            }
+            $card = $this->cardORMService->findRandom();
             if ($card !== NULL) {
                 $response["card"] = $this->customGenericService->getInfoSerialize([$card], ["card_random_info"])[0];
             }

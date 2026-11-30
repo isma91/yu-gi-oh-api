@@ -3,12 +3,10 @@
 namespace App\Controller;
 
 use App\Controller\Abstract\CustomAbstractController;
-use App\Entity\Set as SetEntity;
 use Nelmio\ApiDocBundle\Annotation\Areas;
 use Nelmio\ApiDocBundle\Annotation\Model;
 use Nelmio\ApiDocBundle\Annotation\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
 use App\Service\Set as SetService;
 use OpenApi\Attributes as OA;
@@ -61,12 +59,12 @@ class SetController extends CustomAbstractController
         ],
         methods: ["GET"],
     )]
-    public function getInfo(
-        Request $request,
-        SetEntity $setEntity,
-        SetService $setService
-    ): JsonResponse
+    public function getInfo(int $id, SetService $setService): JsonResponse
     {
+        $setEntity = $setService->getORMService()->findInfo($id);
+        if ($setEntity === NULL) {
+            return $this->sendError("Set not found.", "", ["set" => NULL], SymfonyResponse::HTTP_NOT_FOUND);
+        }
         [
             "error" => $error,
             "errorDebug" => $errorDebug,

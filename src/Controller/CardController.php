@@ -3,10 +3,8 @@
 namespace App\Controller;
 
 use App\Controller\Abstract\CustomAbstractController;
-use App\Entity\Card as CardEntity;
 use App\Security\Voter\CardVoter;
 use Nelmio\ApiDocBundle\Annotation\Security;
-use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
@@ -14,7 +12,6 @@ use App\Service\Card as CardService;
 use OpenApi\Attributes as OA;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\Routing\Requirement\Requirement;
-use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[OA\Tag(name: "Card")]
 #[Route("/card", name: "api_card")]
@@ -64,14 +61,13 @@ class CardController extends CustomAbstractController
         ],
         methods: ["GET"]
     )]
-    #[IsGranted(CardVoter::VIEW, subject: "cardEntity")]
-    public function getInfoFromUuid(
-        Request $request,
-        #[MapEntity(mapping: ["uuid" => "uuid"])]
-        CardEntity $cardEntity,
-        CardService $cardService
-    ): JsonResponse
+    public function getInfoFromUuid(Request $request, string $uuid, CardService $cardService): JsonResponse
     {
+        $cardEntity = $cardService->getORMService()->findInfoByUuid($uuid);
+        if ($cardEntity === NULL) {
+            return $this->sendError("Card not found.", "", ["card" => NULL], SymfonyResponse::HTTP_NOT_FOUND);
+        }
+        $this->denyAccessUnlessGranted(CardVoter::VIEW, $cardEntity);
         $jwt = $this->getJwt($request);
         [
             "error" => $error,

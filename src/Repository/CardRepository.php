@@ -4,10 +4,8 @@ namespace App\Repository;
 
 use App\Entity\Card;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
-use Doctrine\ORM\AbstractQuery;
-use Doctrine\ORM\NonUniqueResultException;
-use Doctrine\ORM\NoResultException;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * @extends ServiceEntityRepository<Card>
@@ -25,31 +23,64 @@ class CardRepository extends ServiceEntityRepository
     }
 
     /**
-     * @return array
-     * @throws NoResultException
-     * @throws NonUniqueResultException
-     */
-    public function findMaxId(): array
-    {
-        return $this->createQueryBuilder("card")
-            ->select("MAX(card.id) as idMax")
-            ->getQuery()
-            ->getSingleResult(AbstractQuery::HYDRATE_ARRAY);
-    }
-
-    /**
-     * @return Card|null
-     * @throws \Exception
-     * @throws NoResultException
-     * @throws NonUniqueResultException
+     * Random id in SQL, the derived table makes RAND() evaluated once
      */
     public function findRandom(): ?Card
     {
-        [
-            "idMax" => $maxId
-        ] = $this->findMaxId();
-        $offset = random_int(1, $maxId);
-        return $this->find($offset);
+        $id = $this->getEntityManager()->getConnection()->fetchOne(
+            "SELECT c.id FROM card c
+            JOIN (SELECT FLOOR(1 + RAND() * MAX(id)) AS random_id FROM card) r ON c.id >= r.random_id
+            WHERE c.removed_at IS NULL ORDER BY c.id LIMIT 1"
+        );
+        if ($id === FALSE) {
+            return NULL;
+        }
+        return $this->createQueryBuilder("c")
+            ->addSelect("t", "p")
+            ->leftJoin("c.translations", "t")
+            ->leftJoin("c.pictures", "p")
+            ->where("c.id = :id")
+            ->setParameter("id", (int)$id)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
+     * Every relation serialized in card_info with 2 queries, the to-many relations are split
+     * between them to keep the cartesian product small (prints can be more than 100 rows)
+     */
+    public function findInfoByUuid(string $uuid): ?Card
+    {
+        $card = $this->createQueryBuilder("c")
+            ->addSelect("cat", "sub", "type", "attr", "t", "p", "s", "r")
+            ->leftJoin("c.category", "cat")
+            ->leftJoin("c.subCategory", "sub")
+            ->leftJoin("c.type", "type")
+            ->leftJoin("c.attribute", "attr")
+            ->leftJoin("c.translations", "t")
+            ->leftJoin("c.prints", "p")
+            ->leftJoin("p.set", "s")
+            ->leftJoin("p.rarity", "r")
+            ->where("c.uuid = :uuid")
+            ->setParameter("uuid", Uuid::fromString($uuid), "uuid")
+            ->getQuery()
+            ->getOneOrNullResult();
+        if ($card === NULL) {
+            return NULL;
+        }
+        $this->createQueryBuilder("c")
+            ->addSelect("st", "a", "la", "f", "pic", "h")
+            ->leftJoin("c.subTypes", "st")
+            ->leftJoin("c.archetypes", "a")
+            ->leftJoin("c.linkArrows", "la")
+            ->leftJoin("c.formats", "f")
+            ->leftJoin("c.pictures", "pic")
+            ->leftJoin("c.textHistories", "h")
+            ->where("c.id = :id")
+            ->setParameter("id", $card->getId())
+            ->getQuery()
+            ->getResult();
+        return $card;
     }
 
     //    /**

@@ -4,8 +4,6 @@ namespace App\Controller;
 
 use App\Controller\Abstract\CustomAbstractController;
 use App\Service\CardPicture as CardPictureService;
-use App\Entity\CardPicture as CardPictureEntity;
-use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Requirement\Requirement;
@@ -42,13 +40,8 @@ class CardPictureController extends CustomAbstractController
         ],
         methods: ["GET"])
     ]
-    public function displayCardPicture(
-        #[MapEntity(mapping: ["uuid" => "uuid"])]
-        CardPictureEntity $cardPictureEntity,
-        string $name,
-        CardPictureService $cardPictureService
-    ): BinaryFileResponse
+    public function displayCardPicture(string $uuid, string $name, CardPictureService $cardPictureService): BinaryFileResponse
     {
-        return new BinaryFileResponse($cardPictureService->getPicture($cardPictureEntity, $name));
+        return new BinaryFileResponse($cardPictureService->getPicture($uuid, $name));
     }
 }
