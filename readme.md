@@ -100,6 +100,28 @@ Use the `cron.txt` file to help you with the implementation of various tasks suc
 
 The documentation is available at the `/swagger` route.
 
+## Search
+
+- `GET /search/filters`: every filterable value (categories with sub categories, types, sub types, attributes, link arrows,
+  archetypes, formats, rarities, sets, print languages) and the min/max of the numeric and date fields.
+- `POST /search/card`: `text` (french or english name, `searchDescription=1` to search in the texts too), id lists separated by commas
+  (`category`, `subCategory`, `type`, `attribute`, `subType`, `archetype`, `linkArrow`, `format`, `set`, `rarity`), `printLanguage`,
+  `<field>Min` / `<field>Max` for atk, def, level, rank, linkRating, pendulumScale, tcgReleaseDate, ocgReleaseDate,
+  `isEffect`, `isPendulum`, `isAtkUnknown`, `isDefUnknown` (0 or 1), `sort` like `atk:desc,name:asc` (`sortLanguage` en or fr), `page`, `limit` (max 100).
+  Several values of a filter match any of them (all of them with `subTypeAll`, `archetypeAll`, `linkArrowAll`, `formatAll` = 1),
+  different filters must all match. Empty values are always sorted last, without sort a text search is sorted by relevance.
+- `POST /search/set`, `POST /search/deck-current-user`, `POST /search/card-collection-current-user`.
+
+## Deck and collection
+
+- `/deck/create`, `/deck/info/{uuid}`, `/deck/edit/{uuid}` (the whole deck is replaced), `/deck/delete/{uuid}`.
+  `cards[i][card]` card uuid, `cards[i][zone]` main-deck / extra-deck / side-deck, `cards[i][quantity]`, `cards[i][picture]` artwork uuid.
+  A deck breaking the rules is saved, `validation.errors` gives the reasons (codes for the front): `MAIN_DECK_TOO_SMALL`,
+  `MAIN_DECK_TOO_BIG`, `EXTRA_DECK_TOO_BIG`, `SIDE_DECK_TOO_BIG`, `TOO_MANY_COPIES` (sizes and copies from the `.env`).
+- `/card-collection/...` same routes, `cards[i][print]` print id (optional when unknown), `cards[i][quantity]`,
+  `cards[i][condition]` (mint, near-mint, excellent, good, light-played, played, poor), `cards[i][edition]` (1st-edition, unlimited, limited).
+- Visible by the owner, an admin, or anyone when public; only the owner can edit or delete.
+
 ## Authentication
 
 Login (`POST /user/login`) returns a JWT valid 15 minutes and a refresh token valid 7 days.
