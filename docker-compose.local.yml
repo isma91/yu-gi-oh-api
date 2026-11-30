@@ -11,6 +11,8 @@ services:
       - .:/var/www/html
       - ./docker/local/php-fpm.conf:/etc/php82/php-fpm.d/zz-local.conf:ro
     environment:
+      # dev kernel sets 3 (debug logs on stderr), too much for the FastCGI headers buffer of nginx
+      SHELL_VERBOSITY: "0"
       DATABASE_URL: "mysql://root:${MARIADB_ROOT_PASSWORD}@db:3306/yu-gi-oh-api?serverVersion=10.11.0-MariaDB&charset=utf8mb4"
     depends_on:
       db:
