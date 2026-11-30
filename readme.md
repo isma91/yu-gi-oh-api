@@ -22,41 +22,21 @@ Finally, run `php bin/console doctrine:fixtures:load --append` to have some basi
 Be aware that we also have fixtures for testing purposes called `UserTestFixtures`.
 Delete these two users in your database or rename the file by adding `.old` to the filename to prevent them from being loaded by doctrine.
 
-### Get all Cards first time
+### Card import
 
-We're going to use the `app:import` command to get all Sets and Cards with their information. However,
-we need to import the data in chunks to avoid server overload when importing all Cards and Sets for the first time
-(approximately 13k Cards & 1k Sets).
+`php bin/console app:import [--limit=N]` imports or updates every card (Skill cards excluded) from two sources:
+- [YGOPRODeck](https://ygoprodeck.com/api-guide/): structure, stats, sets, rarities, english prints, pictures. Required.
+- [YGOResources](https://db.ygoresources.com/): official french/english texts and french prints, keyed by Konami id.
+  Each card is cached in `var/import/ygoresources/card/`, the manifest refreshes only the cards changed since the last import.
+  When it is unavailable, the import goes on and the cards are fetched again on the next run.
 
-So, we're going to launch the import multiple times with slices of 5K cards each to avoid server overload:
+A card is processed only when it is new, changed on YGOPRODeck, not synced with YGOResources yet or has a missing picture,
+so the import can be split in several runs: `--limit` is the max number of cards processed in one run.
+The first import is done in slices, for example `--limit=100` once to check, then `--limit=1000` with a pause between runs.
+Cards missing from YGOPRODeck get a `removedAt` date only after a run with nothing left to process.
 
-`php bin/console app:import --limit=5000 --no-dbygo-update`
+Each processed card is logged in `var/log/<date>_import.txt`, a summary is sent to Telegram in production.
 
-In my case, 2 iterations are more than enough. For subsequent imports, we won't face issues with too many new entities.
-
-### OCG to TCG Card Converter
-
-The `app:ocg-tcg-converter` command allows you to convert OCG (Oriental Card Game) cards to their TCG (Trading Card Game) equivalents. This process:
-1. Identifies OCG cards in the database
-2. Finds their TCG equivalents
-3. Replaces all references to the OCG card with the TCG version
-4. Removes the OCG card data
-
-For the first run, it's recommended to process cards in batches to avoid overloading your server, similar to the initial card import. Each card processed will have its `isMaybeOCG` flag set to `false` if it's not an OCG card, ensuring it won't be processed again in future runs.
-
-To run the converter with a limit:
-```
-php bin/console app:ocg-tcg-converter --limit=200
-```
-
-Run this multiple times with appropriate limits until you've processed the majority of your cards. After this initial processing, subsequent cron job executions will be much faster as they'll only need to check newly added cards.
-
-You can also check a specific card by its YGO ID:
-```
-php bin/console app:ocg-tcg-converter --idYGO=12345
-```
-
-This progressive approach helps maintain a clean database focused on TCG cards which are more relevant for most users, while ensuring efficient resource usage over time.
 ### Set Google JSON Auth file for the Backup
 
 You can use the Backup functionality in the `src/Command` folder, but you need to have a Gmail account with Google Drive access.
