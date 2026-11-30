@@ -17,24 +17,26 @@ Run `php bin/console doctrine:schema:update --force --complete` to create all ta
 
 Change `$username` and `$password` values in `src/DataFixtures/User.php`
 
-Finally, run `php bin/console doctrine:fixtures:load --append` to have some basic needed data with an Admin ready to use.
+Finally, run `php bin/console doctrine:fixtures:load --append --group=user --group=country` to have an Admin ready to use and the countries. Card categories, types, etc. are created by the import.
 
 Be aware that we also have fixtures for testing purposes called `UserTestFixtures`.
 Delete these two users in your database or rename the file by adding `.old` to the filename to prevent them from being loaded by doctrine.
 
 ### Card import
 
-`php bin/console app:import [--limit=N]` imports or updates every card (Skill cards excluded) from two sources:
-- [YGOPRODeck](https://ygoprodeck.com/api-guide/): structure, stats, sets, rarities, english prints, pictures. Required.
+`php bin/console app:import [--limit=N]` imports or updates every card (Skill cards excluded), nothing is stored on disk but the pictures:
+- [YGOPRODeck](https://ygoprodeck.com/api-guide/): structure, stats, sets, rarities, english prints, pictures.
+  Read page by page (200 cards, 1 s between calls) only when its database version changed, the position is saved in `database_ygo`.
 - [YGOResources](https://db.ygoresources.com/): official french/english texts and french prints, keyed by Konami id.
-  Each card is cached in `var/import/ygoresources/card/`, the manifest refreshes only the cards changed since the last import.
-  When it is unavailable, the import goes on and the cards are fetched again on the next run.
+  Called only for a card never synced, in failure, or reported as changed by their manifest.
 
-A card is processed only when it is new, changed on YGOPRODeck, not synced with YGOResources yet or has a missing picture,
-so the import can be split in several runs: `--limit` is the max number of cards processed in one run.
-The first import is done in slices, for example `--limit=100` once to check, then `--limit=1000` with a pause between runs.
-Cards missing from YGOPRODeck get a `removedAt` date only after a run with nothing left to process.
+Each card has a `card_import_state`: hash of its YGOPRODeck data (an unchanged card is not written), version where it was seen
+(cards not seen in a complete pass get `removedAt`), technical failures to retry (picture, YGOResources).
+Translations and prints keep their source, YGOPRODeck never overwrites the french text of YGOResources.
+Missing data which should exist for the kind of card (pendulum text of a pendulum, ATK of a monster...) is reported as an anomaly.
 
+`--limit` is the max number of new, changed or retried cards in one run, the first import is done in slices
+(`--limit=100` once to check, then `--limit=1000` with a pause between runs).
 Each processed card is logged in `var/log/<date>_import.txt`, a summary is sent to Telegram in production.
 
 ### Set Google JSON Auth file for the Backup
@@ -98,23 +100,20 @@ Use the `cron.txt` file to help you with the implementation of various tasks suc
 
 The documentation is available at the `/swagger` route.
 
-## UserToken
+## Authentication
 
-### What is it
+Login (`POST /user/login`) returns a JWT valid 15 minutes and a refresh token valid 7 days.
 
-The `UserToken` entity serves multiple purposes.
-
-It stores the unique token that the user is going to use for this specific session (or in many cases, device like laptop, smartphone, etc.).
-
-It also stores multiple `UserTracking` entities.
+- The JWT only carries its id (`jti`) and its dates. Each request checks its signature and expiration, then its `UserToken`
+  row and the user in one query: the role always comes from the database, a revoked token is rejected at once.
+- The refresh token is random, stored hashed and usable once: `POST /user/refresh-login` with `refreshToken` deletes the row,
+  which revokes the previous JWT, and returns a new JWT and refresh token for the same `sessionUuid`.
+- Logout and token revocation delete the row, a password change deletes the other sessions of the user.
 
 ### UserTracking
 
-This entity captures information from the server such as IP address, user-agent, accepted encoding/language, geolocation (with the help of MaxMind, see below), etc.
-
-We collect all this to create a fingerprint, which can be used in the future to target ban users who demonstrate malicious behavior.
-
-If you want to know more, check the method `_refreshTokenAndJWT` in `src/Service/Tool/User/Auth.php`.
+Written at login and refresh only, when the ip or the browser of the session changed: IP address, user-agent, accepted
+encoding/language, geolocation (with the help of MaxMind, see below). See `src/Service/Tool/UserTracking/Entity.php`.
 
 ### MaxMind
 
@@ -144,20 +143,18 @@ Be aware that this package is only required in the dev environment, not in produ
 
 ### Initialization
 
-If you want to test the project, you must create a `.env.test` file as a copy of your `.env` file,
-but you need to change the `DATABASE_URL` value. Usually, use the same database name but with the suffix `-test`.
+Tests use their own database: the test environment adds the `_test` suffix to the database name, the dev database is never touched.
+The test environment does not read `.env.local`, put your `DATABASE_URL` in a `.env.test.local` file (ignored by git), then:
 
-We need to clone the current database (with data) to another; we can do it with the mysqldump command:
-`mysqldump --host=127.0.0.1 --port=3306 --user=DB_USER --password=DB_PASSWORD yu-gi-oh-api | mysql -u DB_USER -p yu-gi-oh-api-test`.
+```
+php bin/console doctrine:database:create --env=test --if-not-exists
+php bin/console doctrine:migrations:migrate --env=test -n
+php bin/console doctrine:fixtures:load --env=test -n --group=user-test --group=country --group=card-test
+```
 
-Launch the `UserTestFixtures` to have a user and an admin for testing purposes with the command:
-`php bin/console doctrine:fixtures:load --group=user-test --env=test --append`.
+`card-test` creates a few cards of each kind (normal, pendulum, link, tuner, spell, token) with the real import services,
+no import or network call is needed.
 
 ### Run Tests
 
-After that, all you need to do is run the command `php bin/phpunit <directory> --process-isolation` at the root of the project,
-where `<directory>` can be `test/Controller`, `test/Entity`, or `test/Service`.
-
-Be aware that some tests WILL fail if you try to run them individually because they have dependencies. Run `php bin/phpunit --list-groups` to find them.
-
-You can also run `php bin/phpunit --process-isolation` to run all tests at once.
+`php bin/phpunit`, or a directory / file / `--filter`: the tests do not depend on each other.
