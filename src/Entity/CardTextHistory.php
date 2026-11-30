@@ -33,7 +33,7 @@ class CardTextHistory
     #[Groups(["card_info"])]
     private ?string $name = null;
 
-    #[ORM\Column(type: Types::TEXT)]
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
     #[Groups(["card_info"])]
     private ?string $description = null;
 
@@ -92,7 +92,7 @@ class CardTextHistory
         return $this->description;
     }
 
-    public function setDescription(string $description): static
+    public function setDescription(?string $description): static
     {
         $this->description = $description;
 

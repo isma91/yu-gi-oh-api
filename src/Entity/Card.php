@@ -43,47 +43,10 @@ class Card
     #[Groups(["card_info"])]
     private ?int $ygoprodeckId = null;
 
-    #[OA\Property(description: "English name of the Card", type: "string", maxLength: 255, nullable: false)]
-    #[ORM\Column(length: 255)]
+    #[OA\Property(description: "Name and texts of the Card by language")]
+    #[ORM\OneToMany(mappedBy: 'card', targetEntity: CardTranslation::class, cascade: ['persist', 'remove'], orphanRemoval: true, indexBy: 'language')]
     #[Groups(["search_card", "card_info", "card_random_info"])]
-    private ?string $name = null;
-
-    #[ORM\Column(length: 255)]
-    private ?string $slugName = null;
-
-    #[OA\Property(description: "English text of the Card", type: "string", nullable: false)]
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["search_card", "card_info"])]
-    private ?string $description = null;
-
-    #[ORM\Column(type: Types::TEXT)]
-    private ?string $slugDescription = null;
-
-    #[OA\Property(description: "English pendulum effect of the Card", type: "string", nullable: true)]
-    #[ORM\Column(type: Types::TEXT, nullable: true)]
-    #[Groups(["search_card", "card_info"])]
-    private ?string $pendulumDescription = null;
-
-    #[OA\Property(description: "French name of the Card", type: "string", maxLength: 255, nullable: true)]
-    #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(["search_card", "card_info", "card_random_info"])]
-    private ?string $nameFr = null;
-
-    #[ORM\Column(length: 255, nullable: true)]
-    private ?string $slugNameFr = null;
-
-    #[OA\Property(description: "French text of the Card", type: "string", nullable: true)]
-    #[ORM\Column(type: Types::TEXT, nullable: true)]
-    #[Groups(["search_card", "card_info"])]
-    private ?string $descriptionFr = null;
-
-    #[ORM\Column(type: Types::TEXT, nullable: true)]
-    private ?string $slugDescriptionFr = null;
-
-    #[OA\Property(description: "French pendulum effect of the Card", type: "string", nullable: true)]
-    #[ORM\Column(type: Types::TEXT, nullable: true)]
-    #[Groups(["search_card", "card_info"])]
-    private ?string $pendulumDescriptionFr = null;
+    private Collection $translations;
 
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: false)]
@@ -174,9 +137,9 @@ class Card
     #[Groups(["search_card", "card_info"])]
     private ?DateTimeInterface $ocgReleaseDate = null;
 
-    #[ORM\OneToMany(mappedBy: 'card', targetEntity: CardFormat::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\ManyToMany(targetEntity: Format::class)]
     #[Groups(["card_info"])]
-    private Collection $cardFormats;
+    private Collection $formats;
 
     #[ORM\OneToMany(mappedBy: 'card', targetEntity: CardPrint::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
     #[Groups(["card_info"])]
@@ -194,6 +157,9 @@ class Card
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $sourceHash = null;
 
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?DateTimeInterface $ygoresourcesSyncedAt = null;
+
     #[OA\Property(description: "Date when the Card disappeared from the source", type: "string", format: "date-time", nullable: true)]
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     #[Groups(["card_info"])]
@@ -202,10 +168,11 @@ class Card
     public function __construct()
     {
         $this->uuid = Uuid::v7();
+        $this->translations = new ArrayCollection();
         $this->subTypes = new ArrayCollection();
         $this->archetypes = new ArrayCollection();
         $this->linkArrows = new ArrayCollection();
-        $this->cardFormats = new ArrayCollection();
+        $this->formats = new ArrayCollection();
         $this->prints = new ArrayCollection();
         $this->pictures = new ArrayCollection();
         $this->textHistories = new ArrayCollection();
@@ -245,122 +212,32 @@ class Card
         return $this;
     }
 
-    public function getName(): ?string
+    /**
+     * @return Collection<string, CardTranslation>
+     */
+    public function getTranslations(): Collection
     {
-        return $this->name;
+        return $this->translations;
     }
 
-    public function setName(string $name): static
+    public function getTranslation(string $language): ?CardTranslation
     {
-        $this->name = $name;
+        return $this->translations->get($language);
+    }
+
+    public function addTranslation(CardTranslation $translation): static
+    {
+        if (!$this->translations->contains($translation)) {
+            $this->translations->set($translation->getLanguage(), $translation);
+            $translation->setCard($this);
+        }
 
         return $this;
     }
 
-    public function getSlugName(): ?string
+    public function removeTranslation(CardTranslation $translation): static
     {
-        return $this->slugName;
-    }
-
-    public function setSlugName(string $slugName): static
-    {
-        $this->slugName = $slugName;
-
-        return $this;
-    }
-
-    public function getDescription(): ?string
-    {
-        return $this->description;
-    }
-
-    public function setDescription(string $description): static
-    {
-        $this->description = $description;
-
-        return $this;
-    }
-
-    public function getSlugDescription(): ?string
-    {
-        return $this->slugDescription;
-    }
-
-    public function setSlugDescription(string $slugDescription): static
-    {
-        $this->slugDescription = $slugDescription;
-
-        return $this;
-    }
-
-    public function getPendulumDescription(): ?string
-    {
-        return $this->pendulumDescription;
-    }
-
-    public function setPendulumDescription(?string $pendulumDescription): static
-    {
-        $this->pendulumDescription = $pendulumDescription;
-
-        return $this;
-    }
-
-    public function getNameFr(): ?string
-    {
-        return $this->nameFr;
-    }
-
-    public function setNameFr(?string $nameFr): static
-    {
-        $this->nameFr = $nameFr;
-
-        return $this;
-    }
-
-    public function getSlugNameFr(): ?string
-    {
-        return $this->slugNameFr;
-    }
-
-    public function setSlugNameFr(?string $slugNameFr): static
-    {
-        $this->slugNameFr = $slugNameFr;
-
-        return $this;
-    }
-
-    public function getDescriptionFr(): ?string
-    {
-        return $this->descriptionFr;
-    }
-
-    public function setDescriptionFr(?string $descriptionFr): static
-    {
-        $this->descriptionFr = $descriptionFr;
-
-        return $this;
-    }
-
-    public function getSlugDescriptionFr(): ?string
-    {
-        return $this->slugDescriptionFr;
-    }
-
-    public function setSlugDescriptionFr(?string $slugDescriptionFr): static
-    {
-        $this->slugDescriptionFr = $slugDescriptionFr;
-
-        return $this;
-    }
-
-    public function getPendulumDescriptionFr(): ?string
-    {
-        return $this->pendulumDescriptionFr;
-    }
-
-    public function setPendulumDescriptionFr(?string $pendulumDescriptionFr): static
-    {
-        $this->pendulumDescriptionFr = $pendulumDescriptionFr;
+        $this->translations->removeElement($translation);
 
         return $this;
     }
@@ -630,26 +507,25 @@ class Card
     }
 
     /**
-     * @return Collection<int, CardFormat>
+     * @return Collection<int, Format>
      */
-    public function getCardFormats(): Collection
+    public function getFormats(): Collection
     {
-        return $this->cardFormats;
+        return $this->formats;
     }
 
-    public function addCardFormat(CardFormat $cardFormat): static
+    public function addFormat(Format $format): static
     {
-        if (!$this->cardFormats->contains($cardFormat)) {
-            $this->cardFormats->add($cardFormat);
-            $cardFormat->setCard($this);
+        if (!$this->formats->contains($format)) {
+            $this->formats->add($format);
         }
 
         return $this;
     }
 
-    public function removeCardFormat(CardFormat $cardFormat): static
+    public function removeFormat(Format $format): static
     {
-        $this->cardFormats->removeElement($cardFormat);
+        $this->formats->removeElement($format);
 
         return $this;
     }
@@ -730,6 +606,18 @@ class Card
     public function setSourceHash(?string $sourceHash): static
     {
         $this->sourceHash = $sourceHash;
+
+        return $this;
+    }
+
+    public function getYgoresourcesSyncedAt(): ?DateTimeInterface
+    {
+        return $this->ygoresourcesSyncedAt;
+    }
+
+    public function setYgoresourcesSyncedAt(?DateTimeInterface $ygoresourcesSyncedAt): static
+    {
+        $this->ygoresourcesSyncedAt = $ygoresourcesSyncedAt;
 
         return $this;
     }

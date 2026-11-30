@@ -23,34 +23,39 @@ class LinkArrow
     #[Groups(["search_card", "card_info", "link_arrow_list"])]
     private ?int $id = null;
 
-    #[OA\Property(description: "Name of the LinkArrow", type: "string", maxLength: 255, nullable: false)]
+    #[OA\Property(description: "English name of the LinkArrow", type: "string", maxLength: 255, nullable: false)]
     #[ORM\Column(length: 255)]
     #[Groups(["search_card", "card_info", "link_arrow_list"])]
-    private ?string $name = null;
+    private ?string $nameEn = null;
 
     #[OA\Property(description: "French name of the LinkArrow", type: "string", maxLength: 255, nullable: true)]
     #[ORM\Column(length: 255, nullable: true)]
     #[Groups(["search_card", "card_info", "link_arrow_list"])]
     private ?string $nameFr = null;
 
-    #[OA\Property(description: "Slugify name of the LinkArrow", type: "string", maxLength: 255, nullable: false)]
+    #[OA\Property(description: "Slugify english name of the LinkArrow", type: "string", maxLength: 255, nullable: false)]
     #[ORM\Column(length: 255, unique: true)]
     #[Groups(["search_card", "card_info", "link_arrow_list"])]
-    private ?string $slugName = null;
+    private ?string $slugNameEn = null;
+
+    #[OA\Property(description: "Slugify french name of the LinkArrow", type: "string", maxLength: 255, nullable: true)]
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(["search_card", "card_info", "link_arrow_list"])]
+    private ?string $slugNameFr = null;
 
     public function getId(): ?int
     {
         return $this->id;
     }
 
-    public function getName(): ?string
+    public function getNameEn(): ?string
     {
-        return $this->name;
+        return $this->nameEn;
     }
 
-    public function setName(string $name): static
+    public function setNameEn(string $nameEn): static
     {
-        $this->name = $name;
+        $this->nameEn = $nameEn;
 
         return $this;
     }
@@ -67,14 +72,26 @@ class LinkArrow
         return $this;
     }
 
-    public function getSlugName(): ?string
+    public function getSlugNameEn(): ?string
     {
-        return $this->slugName;
+        return $this->slugNameEn;
     }
 
-    public function setSlugName(string $slugName): static
+    public function setSlugNameEn(string $slugNameEn): static
     {
-        $this->slugName = $slugName;
+        $this->slugNameEn = $slugNameEn;
+
+        return $this;
+    }
+
+    public function getSlugNameFr(): ?string
+    {
+        return $this->slugNameFr;
+    }
+
+    public function setSlugNameFr(?string $slugNameFr): static
+    {
+        $this->slugNameFr = $slugNameFr;
 
         return $this;
     }

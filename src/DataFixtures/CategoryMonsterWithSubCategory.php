@@ -32,8 +32,8 @@ class CategoryMonsterWithSubCategory extends Fixture implements FixtureGroupInte
         foreach ($arrayName as $name) {
             $slugName = $this->slugger->slug($name)->lower()->toString();
             $subCategory = new SubCategoryEntity();
-            $subCategory->setName($name)
-                ->setSlugName($slugName)
+            $subCategory->setNameEn($name)
+                ->setSlugNameEn($slugName)
                 ->setCreatedAt($currentDate)
                 ->setUpdatedAt($currentDate);
             $category->addSubCategory($subCategory);

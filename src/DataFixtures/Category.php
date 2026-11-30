@@ -28,8 +28,8 @@ class Category extends Fixture implements FixtureGroupInterface
         foreach ($arrayName as $name) {
             $slugName = $this->slugger->slug($name)->lower()->toString();
             $category = new CategoryEntity();
-            $category->setName($name)
-                ->setSlugName($slugName)
+            $category->setNameEn($name)
+                ->setSlugNameEn($slugName)
                 ->setCreatedAt($currentDate)
                 ->setUpdatedAt($currentDate);
             $manager->persist($category);
