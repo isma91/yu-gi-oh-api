@@ -36,4 +36,17 @@ class ORM extends AbstractORM
     {
         return $this->repository->findOneBy(["username" => $username]);
     }
+
+    /**
+     * @return array<array{user: UserEntity, nbToken: int}>
+     */
+    public function findAllWithTokenCount(): array
+    {
+        return $this->repository->findAllWithTokenCount();
+    }
+
+    public function loadTokensWithTrackings(UserEntity $user): void
+    {
+        $this->repository->loadTokensWithTrackings($user);
+    }
 }

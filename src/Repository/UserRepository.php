@@ -27,6 +27,35 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
     }
 
     /**
+     * @return array<array{user: User, nbToken: int}>
+     */
+    public function findAllWithTokenCount(): array
+    {
+        return $this->createQueryBuilder("u")
+            ->select("u AS user", "COUNT(t.id) AS nbToken")
+            ->leftJoin("u.userTokens", "t")
+            ->groupBy("u.id")
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Tokens of the User and their trackings in one query instead of one per token
+     */
+    public function loadTokensWithTrackings(User $user): void
+    {
+        $this->createQueryBuilder("u")
+            ->addSelect("t", "tr")
+            ->leftJoin("u.userTokens", "t")
+            ->leftJoin("u.userTrackings", "tr")
+            ->where("u.id = :id")
+            ->orderBy("tr.id", "DESC")
+            ->setParameter("id", $user->getId())
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Used to upgrade (rehash) the user's password automatically over time.
      */
     public function upgradePassword(PasswordAuthenticatedUserInterface $user, string $newHashedPassword): void

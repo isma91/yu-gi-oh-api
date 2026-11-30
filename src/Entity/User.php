@@ -50,9 +50,15 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[Groups(["user_admin_info", "user_token_info"])]
     private Collection $userTokens;
 
+    #[ORM\OneToMany(mappedBy: 'user', targetEntity: UserTracking::class)]
+    #[ORM\OrderBy(["id" => "DESC"])]
+    #[Groups(["user_admin_info"])]
+    private Collection $userTrackings;
+
     public function __construct()
     {
         $this->userTokens = new ArrayCollection();
+        $this->userTrackings = new ArrayCollection();
     }
 
     public function getId(): ?int
@@ -186,5 +192,13 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         }
 
         return $this;
+    }
+
+    /**
+     * @return Collection<int, UserTracking>
+     */
+    public function getUserTrackings(): Collection
+    {
+        return $this->userTrackings;
     }
 }

@@ -9,10 +9,14 @@ use Gedmo\Timestampable\Traits\TimestampableEntity;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Uid\Uuid;
 
+/**
+ * Written at login and refresh, only when the ip or the browser of the session changed
+ */
 #[ORM\Entity(repositoryClass: UserTrackingRepository::class)]
 class UserTracking
 {
     use TimestampableEntity;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -20,8 +24,12 @@ class UserTracking
     private ?int $id = null;
 
     #[ORM\ManyToOne(inversedBy: 'userTrackings')]
-    #[ORM\JoinColumn(nullable: false)]
-    private ?UserToken $userToken = null;
+    #[ORM\JoinColumn(nullable: false, onDelete: "CASCADE")]
+    private ?User $user = null;
+
+    #[ORM\Column(type: 'uuid')]
+    #[Groups(["user_admin_info"])]
+    private ?Uuid $sessionUuid = null;
 
     #[ORM\Column]
     #[Groups(["user_admin_info"])]
@@ -31,27 +39,35 @@ class UserTracking
     #[Groups(["user_admin_info"])]
     private ?string $route = null;
 
-    #[ORM\Column(type: Types::TEXT)]
+    #[ORM\Column(length: 64)]
     #[Groups(["user_admin_info"])]
     private ?string $fingerprint = null;
-
-    #[ORM\Column(type: 'uuid')]
-    #[Groups(["user_admin_info"])]
-    private ?Uuid $uuid = null;
 
     public function getId(): ?int
     {
         return $this->id;
     }
 
-    public function getUserToken(): ?UserToken
+    public function getUser(): ?User
     {
-        return $this->userToken;
+        return $this->user;
     }
 
-    public function setUserToken(?UserToken $userToken): static
+    public function setUser(?User $user): static
     {
-        $this->userToken = $userToken;
+        $this->user = $user;
+
+        return $this;
+    }
+
+    public function getSessionUuid(): ?Uuid
+    {
+        return $this->sessionUuid;
+    }
+
+    public function setSessionUuid(Uuid $sessionUuid): static
+    {
+        $this->sessionUuid = $sessionUuid;
 
         return $this;
     }
@@ -73,7 +89,7 @@ class UserTracking
         return $this->route;
     }
 
-    public function setRoute(string $route): static
+    public function setRoute(?string $route): static
     {
         $this->route = $route;
 
@@ -92,27 +108,9 @@ class UserTracking
         return $this;
     }
 
-    public function getUuid(): ?Uuid
-    {
-        return $this->uuid;
-    }
-
-    public function setUuid(Uuid $uuid): static
-    {
-        $this->uuid = $uuid;
-
-        return $this;
-    }
-
     #[Groups(["user_admin_info"])]
     public function getCreatedAt(): \DateTime
     {
         return $this->createdAt;
-    }
-
-    #[Groups(["user_admin_info"])]
-    public function getUpdatedAt(): \DateTime
-    {
-        return $this->updatedAt;
     }
 }

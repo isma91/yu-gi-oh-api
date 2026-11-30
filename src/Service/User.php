@@ -33,10 +33,14 @@ class User
      * @return array
      * @throws JsonException
      */
-    private function _getUserInfoLogin(UserEntity $user, string $jwt, string $frontRole): array
+    private function _getUserInfoLogin(UserEntity $user, array $tokens): array
     {
         $userSerialize = $this->customGenericService->getInfoSerialize([$user], ["user_login"])[0];
-        return array_merge(["jwt" => $jwt, "role" => $frontRole], $userSerialize);
+        return array_merge([
+            "jwt" => $tokens["jwt"],
+            "refreshToken" => $tokens["refreshToken"],
+            "role" => $tokens["role"],
+        ], $userSerialize);
     }
 
     /**
@@ -73,8 +77,7 @@ class User
                 $response["error"] = "User deleted, please contact the tech team.";
                 return $response;
             }
-            $userAuthInfo = $this->userAuthService->loginAndGetInfo($user);
-            $response["user"] = $this->_getUserInfoLogin($user, $userAuthInfo["jwt"], $userAuthInfo["role"]);
+            $response["user"] = $this->_getUserInfoLogin($user, $this->userAuthService->loginAndGetInfo($user));
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
             $response["errorDebug"] = sprintf('Exception : %s', $e->getMessage());
@@ -85,27 +88,19 @@ class User
     }
 
     /**
-     * @param string $jwt
-     * @return array[
-     * "error" => string,
-     * "errorDebug" => string,
-     * "user" => array[mixed],
-     * ]
+     * The refresh token can be used once, a new JWT and refresh token are returned
+     * @return array{error: string, errorDebug: string, user: array}
      */
-    public function loginFromJwt(string $jwt): array
+    public function refreshLogin(#[\SensitiveParameter] string $refreshToken): array
     {
         $response = [...$this->customGenericService->getEmptyReturnResponse(), "user" => []];
         try {
-            [
-                "user" => $user,
-                "userToken" => $userToken
-            ] = $this->userAuthService->checkJwt($jwt, TRUE);
-            if ($user === NULL) {
-                $response["error"] = "No user found.";
+            $tokens = $this->userAuthService->refresh($refreshToken);
+            if ($tokens === NULL) {
+                $response["error"] = "Invalid or expired refresh token.";
                 return $response;
             }
-            $role = $this->userAuthService->getRoleFrontName($user);
-            $response["user"] = $this->_getUserInfoLogin($user, $jwt, $role);
+            $response["user"] = $this->_getUserInfoLogin($tokens["user"], $tokens);
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
             $response["errorDebug"] = sprintf('Exception : %s', $e->getMessage());
@@ -150,7 +145,7 @@ class User
     {
         $response = [...$this->customGenericService->getEmptyReturnResponse()];
         try {
-            ["user" => $user] = $this->userAuthService->checkJwt($jwt);
+            ["user" => $user, "userToken" => $userToken] = $this->userAuthService->checkJwt($jwt, TRUE);
             if ($user === NULL) {
                 $response["error"] = "No user found.";
                 return $response;
@@ -172,6 +167,7 @@ class User
             $user = $this->userAuthService->editPassword($user, $newPassword);
             $this->userORMService->persist($user);
             $this->userORMService->flush();
+            $this->userAuthService->revokeOtherSessions($user, $userToken);
             $this->customGenericService->loggerService
                 ->setLevel(Logger::INFO)
                 ->setIsCron(FALSE)
@@ -272,11 +268,10 @@ class User
                 return $response;
             }
             $this->customGenericService->disableSoftDeleteable();
-            $users = $this->userORMService->findAll();
-            foreach ($users as $userInfo) {
+            foreach ($this->userORMService->findAllWithTokenCount() as ["user" => $userInfo, "nbToken" => $nbToken]) {
                 $userSerialize = $this->customGenericService->getInfoSerialize([$userInfo], ["user_admin_list"])[0];
                 $userSerialize["role"] = $this->userAuthService->getRoleFrontName($userInfo);
-                $userSerialize["userTokenCount"] = $userInfo->getUserTokens()->count();
+                $userSerialize["userTokenCount"] = (int)$nbToken;
                 $response["user"][] = $userSerialize;
             }
             $this->customGenericService->enableSoftDeleteable();
@@ -300,6 +295,7 @@ class User
         $response = [...$this->customGenericService->getEmptyReturnResponse(), "user" => []];
         try {
             $this->customGenericService->disableSoftDeleteable();
+            $this->userORMService->loadTokensWithTrackings($user);
             $userSerialize = $this->customGenericService->getInfoSerialize([$user], ["user_admin_info"])[0];
             $userSerialize["role"] = $this->userAuthService->getRoleFrontName($user);
             $response["user"] = $userSerialize;
@@ -388,67 +384,15 @@ class User
                 $response["error"] = "User not found.";
                 return $response;
             }
-            $userSerialize = $this->customGenericService->getInfoSerialize([$user], ["user_token_info"])[0];
-            $userTokens = $user->getUserTokens();
-            foreach ($userTokens as $userTokenIndex => $userToken) {
-                $userTrackings = $userToken->getUserTrackings();
-                $potentialArray = [];
-                foreach ($userTrackings as $userTracking) {
-                    $userTrackingInfo = $userTracking->getInfo();
-                    $potentialIp = NULL;
-                    $potentialPreciseIp = NULL;
-                    $potentialAddress = NULL;
-                    $potentialGeoip = NULL;
-                    $potentialArrayToAdd = [];
-                    foreach ($userTrackingInfo as $key => $value) {
-                        if ($key === "ip" && empty($value) === FALSE) {
-                            $potentialIp = $value;
-                        }
-                        if (empty($value["CITY"]) === FALSE && str_ends_with($key, "_GEOIP") === TRUE) {
-                            if (empty($value["ASN"]) === FALSE && empty($value["ASN"]["ip_address"]) === FALSE) {
-                                $potentialPreciseIp = $value["ASN"]["ip_address"];
-                            }
-                            if (empty($value["CITY"]["address"]) === FALSE) {
-                                $potentialAddress = $value["CITY"]["address"];
-                            }
-                            if (empty($value["CITY"]["location"]) === FALSE &&
-                                empty($value["CITY"]["location"]["latitude"]) === FALSE &&
-                                empty($value["CITY"]["location"]["longitude"]) === FALSE
-                            ) {
-                                $accuracyRadius = NULL;
-                                if (empty($value["CITY"]["location"]["accuracy_radius"]) === FALSE) {
-                                    $accuracyRadius = $value["CITY"]["location"]["accuracy_radius"];
-                                }
-                                $potentialGeoip = [
-                                    "latitude" => $value["CITY"]["location"]["latitude"],
-                                    "longitude" => $value["CITY"]["location"]["longitude"],
-                                    "accuracy_radius" => $accuracyRadius
-                                ];
-                            }
-                        }
-                        if ($potentialIp !== NULL) {
-                            $potentialArrayToAdd["ip"] = $potentialIp;
-                        }
-                        if ($potentialPreciseIp !== NULL) {
-                            $potentialArrayToAdd["mostPreciseIp"] = $potentialPreciseIp;
-                        }
-                        if ($potentialGeoip !== NULL) {
-                            $potentialArrayToAdd["geoip"] = $potentialGeoip;
-                        }
-                        if ($potentialAddress !== NULL) {
-                            $potentialArrayToAdd["address"] = $potentialAddress;
-                        }
-                        $potentialArray[] = $potentialArrayToAdd;
-                    }
-                }
-                $truePotentialArray = max($potentialArray);
-                foreach (["ip", "mostPreciseIp", "address", "geoip"] as $item) {
-                    if (empty($truePotentialArray[$item]) === TRUE) {
-                        $truePotentialArray[$item] = NULL;
-                    }
-                }
-                $userSerialize["userTokens"][$userTokenIndex] += $truePotentialArray;
-                $response["userToken"] = $userSerialize["userTokens"];
+            $this->userORMService->loadTokensWithTrackings($user);
+            $lastTrackingBySession = [];
+            foreach ($user->getUserTrackings() as $userTracking) {
+                $lastTrackingBySession[$userTracking->getSessionUuid()->toRfc4122()] ??= $userTracking;
+            }
+            $serializedTokens = array_values($this->customGenericService->getInfoSerialize([$user], ["user_token_info"])[0]["userTokens"]);
+            foreach ($user->getUserTokens()->getValues() as $index => $userToken) {
+                $userTracking = $lastTrackingBySession[$userToken->getSessionUuid()->toRfc4122()] ?? NULL;
+                $response["userToken"][] = $serializedTokens[$index] + $this->_getTrackingLocation($userTracking?->getInfo() ?? []);
             }
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
@@ -456,5 +400,29 @@ class User
             $response["error"] = "Error while getting your user token.";
         }
         return $response;
+    }
+
+    /**
+     * Ip, most precise ip, address and coordinates found in a tracking info, NULL when unknown
+     */
+    private function _getTrackingLocation(array $info): array
+    {
+        $location = ["ip" => empty($info["ip"]) ? NULL : $info["ip"], "mostPreciseIp" => NULL, "address" => NULL, "geoip" => NULL];
+        foreach ($info as $key => $value) {
+            if (str_ends_with($key, "_GEOIP") === FALSE || empty($value["CITY"]) === TRUE) {
+                continue;
+            }
+            $location["mostPreciseIp"] ??= $value["ASN"]["ip_address"] ?? NULL;
+            $location["address"] ??= $value["CITY"]["address"] ?? NULL;
+            $cityLocation = $value["CITY"]["location"] ?? [];
+            if (empty($cityLocation["latitude"]) === FALSE && empty($cityLocation["longitude"]) === FALSE) {
+                $location["geoip"] ??= [
+                    "latitude" => $cityLocation["latitude"],
+                    "longitude" => $cityLocation["longitude"],
+                    "accuracy_radius" => $cityLocation["accuracy_radius"] ?? NULL,
+                ];
+            }
+        }
+        return $location;
     }
 }
