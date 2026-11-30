@@ -3,87 +3,48 @@ declare(strict_types=1);
 
 namespace App\Tests\Controller;
 
-use App\Repository\CardRepository;
-use Doctrine\ORM\EntityNotFoundException;
 use JsonException;
-use Symfony\Component\Filesystem\Exception\FileNotFoundException;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\File\File as SymfonyFile;
-use function PHPUnit\Framework\fileExists;
 
 class CardPictureControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/card-picture";
+    private ?string $pictureDir = NULL;
 
-    /**
-     * @throws JsonException
-     */
-    public function testCardPictureBase(): void
+    protected function tearDown(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
-    }
-
-    /**
-     * Get Card picture info to be used in route
-     * @return array[
-     * "uuid" => string,
-     * "idYGO" => integer,
-     * "name" => string,
-     * ]
-     * @throws EntityNotFoundException
-     */
-    public function getCardPictureInfo(): array
-    {
-        static::initiateClient();
-        $cardRepository = self::$client->getContainer()->get(CardRepository::class);
-        $slugName = "cosmo-queen";
-        $result = $cardRepository->findBy(["slugName" => $slugName]);
-        if (empty($result) === TRUE) {
-            throw new EntityNotFoundException(
-                sprintf(
-                    "Card with slugName '%s' not found, maybe you don't run Import before testing ??",
-                    $slugName
-                )
-            );
+        if ($this->pictureDir !== NULL) {
+            (new Filesystem())->remove($this->pictureDir);
         }
-        $cardUuid = $result[0]->getUuid()->__toString();
-        $cardPicture = $result[0]->getPictures()[0];
-        $idYGO = $cardPicture->getIdYGO();
-        $name = $cardPicture->getPictureSmall();
-        return ["uuid" => $cardUuid, "idYGO" => $idYGO, "name" => $name];
+        parent::tearDown();
     }
 
     /**
      * @throws JsonException
-     * @throws EntityNotFoundException
      */
-    public function testCardPictureGetPicture(): void
+    public function testBaseRouteNotFound(): void
     {
-        [
-            "uuid" => $uuid,
-            "idYGO" => $idYGO,
-            "name" => $name,
-        ] = $this->getCardPictureInfo();
-        $url = sprintf(
-            "%s/display/%s/%d/%s",
-            $this->baseUrl,
-            $uuid,
-            $idYGO,
-            $name
-        );
-        [
-            "status" => $status,
-            "content" => $file
-        ] = self::getRequestInfo($url, self::REQUEST_GET);
-        $this->assertSame(Response::HTTP_OK, $status);
-        if ($file instanceof SymfonyFile === FALSE) {
-            throw new FileNotFoundException(
-                sprintf(
-                    "File in 'var/upload/card/%s/%d%s' not found",
-                    $uuid, $idYGO, $name
-                )
-            );
-        }
-        $this->assertTrue((bool)fileExists($file->getPathname()));
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/card-picture");
+    }
+
+    /**
+     * @throws JsonException
+     */
+    public function testDisplay(): void
+    {
+        $uuid = $this->findFixtureCard()->getPictures()->first()->getUuid()->toRfc4122();
+        $this->pictureDir = static::getContainer()->getParameter("CARD_UPLOAD_DIR") . "/" . $uuid;
+        (new Filesystem())->dumpFile($this->pictureDir . "/picture_small.jpg", "small");
+
+        $file = $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, "/card-picture/display/" . $uuid . "/picture_small.jpg");
+        self::assertInstanceOf(File::class, $file);
+        self::assertSame("small", $file->getContent());
+
+        $missing = $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, "/card-picture/display/" . $uuid . "/artwork.jpg");
+        self::assertSame("default.png", $missing->getFilename());
+
+        $notAllowed = $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, "/card-picture/display/" . $uuid . "/..%2F..%2F..%2F.env");
+        self::assertSame("default.png", $notAllowed->getFilename());
     }
 }

@@ -8,29 +8,19 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CountryControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/country";
-
     /**
      * @throws JsonException
      */
-    public function testCountryBase(): void
+    public function testBaseRouteNotFound(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/country");
     }
 
     /**
      * @throws JsonException
      */
-    public function testCountryGetAllWithoutAuth(): void
+    public function testGetAll(): void
     {
-        static::expectRouteUnauthorized($this->baseUrl . "/all");
-    }
-
-    /**
-     * @throws JsonException
-     */
-    public function testCountryGetAllWithAuth(): void
-    {
-        static::getAllProtected($this->baseUrl . "/all", "country");
+        $items = $this->assertProtectedList("/country/all", "country");
     }
 }

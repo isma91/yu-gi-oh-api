@@ -8,29 +8,19 @@ use Symfony\Component\HttpFoundation\Response;
 
 class SubTypeControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/sub-type";
-
     /**
      * @throws JsonException
      */
-    public function testSubTypeBase(): void
+    public function testBaseRouteNotFound(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/sub-type");
     }
 
     /**
      * @throws JsonException
      */
-    public function testSubTypeGetAllWithoutAuth(): void
+    public function testGetAll(): void
     {
-        static::expectRouteUnauthorized($this->baseUrl . "/all");
-    }
-
-    /**
-     * @throws JsonException
-     */
-    public function testSubTypeGetAllWithAuth(): void
-    {
-        static::getAllProtected($this->baseUrl . "/all", "subType");
+        $items = $this->assertProtectedList("/sub-type/all", "subType");
     }
 }

@@ -3,82 +3,58 @@ declare(strict_types=1);
 
 namespace App\Tests\Controller;
 
-use App\Repository\CardRepository;
-use Doctrine\ORM\EntityNotFoundException;
 use JsonException;
 use Symfony\Component\HttpFoundation\Response;
 
 class CardControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/card";
-
     /**
      * @throws JsonException
      */
-    public function testCardBase(): void
+    public function testBaseRouteNotFound(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/card");
     }
 
     /**
      * @throws JsonException
      */
-    public function testCardGetRandom(): void
+    public function testRandomIsPublic(): void
     {
-        [
-            "content" => $content,
-            "status" => $status
-        ] = self::getRequestInfo($this->baseUrl . "/random", static::REQUEST_GET);
-        $this->assertSame(Response::HTTP_OK, $status);
-        $this->assertNotEmpty($content["data"]["card"]);
-    }
-
-    /**
-     * Get Card uuid as string to be used in route
-     * @return string
-     * @throws EntityNotFoundException
-     */
-    public function getCardUuid(): string
-    {
-        static::initiateClient();
-        $cardRepository = self::$client->getContainer()->get(CardRepository::class);
-        $slugName = "cosmo-queen";
-        $result = $cardRepository->findBy(["slugName" => $slugName]);
-        if (empty($result) === TRUE) {
-            throw new EntityNotFoundException(
-                sprintf(
-                    "Card with slugName '%s' not found, maybe you don't run Import before testing ??",
-                    $slugName
-                )
-            );
-        }
-        return $result[0]->getUuid()->__toString();
+        $content = $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, "/card/random");
+        self::assertNotEmpty($content["data"]["card"]["uuid"]);
+        self::assertArrayHasKey("en", $content["data"]["card"]["translations"]);
     }
 
     /**
      * @throws JsonException
-     * @throws EntityNotFoundException
      */
-    public function testCardGetInfoWithoutAuth(): void
+    public function testInfo(): void
     {
-        static::expectRouteUnauthorized(
-            $this->baseUrl . "/info/" . $this->getCardUuid()
-        );
+        $url = "/card/info/" . $this->findFixtureCard()->getUuid()->toRfc4122();
+        $this->assertStatus(Response::HTTP_UNAUTHORIZED, self::REQUEST_GET, $url);
+        $card = $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, $url, [], $this->getJwt())["data"]["card"];
+        self::assertSame("Blue-Eyes White Dragon", $card["translations"]["en"]["name"]);
+        self::assertSame("Dragon Blanc aux Yeux Bleus", $card["translations"]["fr"]["name"]);
+        self::assertSame("Monstre", $card["category"]["nameFr"]);
+        self::assertSame(3000, $card["atk"]);
+        self::assertSame(["TCG", "OCG"], array_column($card["formats"], "name"));
+        self::assertContains("LOB-001", array_column($card["prints"], "code"));
     }
 
     /**
      * @throws JsonException
-     * @throws EntityNotFoundException
      */
-    public function testCardGetInfoWithAuth(): void
+    public function testInfoUnknownCard(): void
     {
-        [
-            "status" => $status,
-            "content" => $content
-        ] = static::runProtectedRoute(
-            $this->baseUrl . "/info/" . $this->getCardUuid()
-        );
-        $this->assertSame(Response::HTTP_OK, $status);
-        $this->assertNotEmpty($content["data"]["card"]);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/card/info/01a22bf4-27a7-7388-a117-000000000000", [], $this->getJwt());
+    }
+
+    /**
+     * @throws JsonException
+     */
+    public function testInfoBadUuid(): void
+    {
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/card/info/not-a-uuid", [], $this->getJwt());
     }
 }
