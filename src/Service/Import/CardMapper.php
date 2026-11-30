@@ -3,7 +3,8 @@
 namespace App\Service\Import;
 
 /**
- * Turn the source payloads into one normalized array, YGOPRODeck first then YGOResources to fill the gaps
+ * Turn the source payloads into normalized arrays: YGOPRODeck gives the structure, stats, english prints and pictures,
+ * YGOResources the official texts and the french prints
  */
 class CardMapper
 {
@@ -14,10 +15,6 @@ class CardMapper
     private const EXTRA_FRAME_TYPES = ["fusion" => "Fusion", "synchro" => "Synchro", "xyz" => "Xyz", "ritual" => "Ritual", "link" => "Link"];
     private const TYPELINE_NOT_SUB_TYPE = ["Effect", "Normal", "Pendulum", "Fusion", "Synchro", "Xyz", "Ritual", "Link"];
     private const UNKNOWN_STAT = -1;
-    private const YGORESOURCES_LINK_ARROWS = [
-        "7" => "Top-Left", "8" => "Top", "9" => "Top-Right", "4" => "Left",
-        "6" => "Right", "1" => "Bottom-Left", "2" => "Bottom", "3" => "Bottom-Right",
-    ];
 
     public function isSkill(array $card): bool
     {
@@ -67,34 +64,74 @@ class CardMapper
             "formats" => array_values(array_unique($misc["formats"] ?? [])),
             "texts" => $texts,
             "prints" => $this->getYgoProDeckPrints($en["card_sets"] ?? []),
-            "images" => array_map(fn(array $image) => [
-                "id" => (int)$image["id"],
-                "picture" => $image["image_url"] ?? NULL,
-                "pictureSmall" => $image["image_url_small"] ?? NULL,
-                "artwork" => $image["image_url_cropped"] ?? NULL,
-            ], $en["card_images"] ?? []),
+            "pictureIds" => array_map(fn(array $image) => (int)$image["id"], $en["card_images"] ?? []),
         ];
     }
 
     /**
-     * Official texts and prints come from YGOResources, its stats are only used when YGOPRODeck has none
+     * @return array{texts: array<string, ?array>, prints: array}
      */
-    public function mergeYgoResources(array $card, ?array $cardData): array
+    public function mapYgoResources(array $cardData): array
     {
-        if (empty($cardData) === TRUE) {
-            return $card;
+        $texts = [];
+        $prints = [];
+        foreach (["en", "fr"] as $language) {
+            $data = $cardData[$language] ?? NULL;
+            $texts[$language] = $data === NULL ? NULL : [
+                "name" => $this->cleanText($data["name"] ?? NULL),
+                "description" => $this->cleanText($data["effectText"] ?? NULL),
+                "pendulumDescription" => $this->cleanText($data["pendulumEffectText"] ?? NULL),
+            ];
+            foreach ($data["prints"] ?? [] as $print) {
+                $code = trim((string)($print["code"] ?? ""));
+                if ($code !== "") {
+                    $prints[$language . "|" . $code] = ["code" => $code, "language" => $language, "releaseDate" => $this->getDate($print["date"] ?? NULL)];
+                }
+            }
         }
-        $resEn = $cardData["en"] ?? NULL;
-        $resFr = $cardData["fr"] ?? NULL;
-        if ($resEn !== NULL) {
-            $card["texts"]["en"] = $this->fillNull($card["texts"]["en"], $this->getYgoResourcesTexts($resEn));
-            $card = $this->fillStats($card, $resEn);
+        return ["texts" => $texts, "prints" => array_values($prints)];
+    }
+
+    /**
+     * Data missing while the kind of card says it should exist, a NULL field is often normal
+     * (no pendulum text outside pendulums, no ATK on a spell, no french text for an OCG only card...)
+     * @return string[]
+     */
+    public function getAnomalies(array $data): array
+    {
+        $anomalies = [];
+        $en = $data["texts"]["en"];
+        if ($en["name"] === NULL || $en["description"] === NULL) {
+            $anomalies[] = "english name or text missing";
         }
-        if ($resFr !== NULL) {
-            $card["texts"]["fr"] = $this->fillNull($this->getYgoResourcesTexts($resFr), $card["texts"]["fr"] ?? []);
+        if ($data["isPendulum"] === TRUE && ($en["pendulumDescription"] === NULL || $data["pendulumScale"] === NULL)) {
+            $anomalies[] = "pendulum text or scale missing";
         }
-        $card["prints"] = $this->mergePrints($card["prints"], $resEn["prints"] ?? [], $resFr["prints"] ?? []);
-        return $card;
+        if ($data["category"] !== self::CATEGORY_MONSTER) {
+            return $anomalies;
+        }
+        if ($data["type"] === NULL || $data["attribute"] === NULL) {
+            $anomalies[] = "monster type or attribute missing";
+        }
+        if ($data["atk"] === NULL && $data["isAtkUnknown"] === FALSE) {
+            $anomalies[] = "ATK missing";
+        }
+        $isLink = $data["subCategory"] === "Link";
+        if ($isLink === FALSE && $data["def"] === NULL && $data["isDefUnknown"] === FALSE) {
+            $anomalies[] = "DEF missing";
+        }
+        $starKey = match ($data["subCategory"]) {
+            "Xyz" => "rank",
+            "Link" => "linkRating",
+            default => "level",
+        };
+        if ($data[$starKey] === NULL) {
+            $anomalies[] = $starKey . " missing";
+        }
+        if ($isLink === TRUE && empty($data["linkArrows"]) === TRUE) {
+            $anomalies[] = "link arrows missing";
+        }
+        return $anomalies;
     }
 
     private function getCategory(string $frameType): string
@@ -158,14 +195,6 @@ class CardMapper
         return $fr;
     }
 
-    private function getYgoResourcesTexts(array $data): array
-    {
-        return [
-            "name" => $this->cleanText($data["name"] ?? NULL),
-            "description" => $this->cleanText($data["effectText"] ?? NULL),
-            "pendulumDescription" => $this->cleanText($data["pendulumEffectText"] ?? NULL),
-        ];
-    }
 
     private function cleanText(mixed $text): ?string
     {
@@ -176,41 +205,7 @@ class CardMapper
         return $text === "" ? NULL : $text;
     }
 
-    private function fillNull(array $values, ?array $fallback): array
-    {
-        foreach ($fallback ?? [] as $key => $value) {
-            if (($values[$key] ?? NULL) === NULL) {
-                $values[$key] = $value;
-            }
-        }
-        return $values;
-    }
 
-    private function fillStats(array $card, array $res): array
-    {
-        if ($card["category"] !== self::CATEGORY_MONSTER && $card["category"] !== self::CATEGORY_TOKEN) {
-            return $card;
-        }
-        foreach (["atk", "def"] as $stat) {
-            $unknownKey = "is" . ucfirst($stat) . "Unknown";
-            if ($card[$stat] === NULL && $card[$unknownKey] === FALSE && isset($res[$stat])) {
-                [$card[$stat], $card[$unknownKey]] = $this->getStat($res[$stat]);
-            }
-        }
-        foreach (["level", "rank", "linkRating", "pendulumScale"] as $stat) {
-            if ($card[$stat] === NULL && is_numeric($res[$stat] ?? NULL)) {
-                $card[$stat] = (int)$res[$stat];
-            }
-        }
-        if ($card["attribute"] === NULL && empty($res["attribute"]) === FALSE) {
-            $card["attribute"] = ucfirst(strtolower($res["attribute"]));
-        }
-        if (empty($card["linkArrows"]) === TRUE && empty($res["linkArrows"]) === FALSE) {
-            $arrows = array_map(fn(string $digit) => self::YGORESOURCES_LINK_ARROWS[$digit] ?? NULL, str_split((string)$res["linkArrows"]));
-            $card["linkArrows"] = array_values(array_unique(array_filter($arrows)));
-        }
-        return $card;
-    }
 
     private function getYgoProDeckPrints(array $cardSets): array
     {
@@ -234,50 +229,7 @@ class CardMapper
         return $prints;
     }
 
-    private function mergePrints(array $prints, array $resEnPrints, array $resFrPrints): array
-    {
-        $enDates = [];
-        foreach ($resEnPrints as $resPrint) {
-            $enDates[$resPrint["code"] ?? ""] = $this->getDate($resPrint["date"] ?? NULL);
-        }
-        $setNameByCode = [];
-        foreach ($prints as $key => $print) {
-            $prints[$key]["releaseDate"] = $enDates[$print["code"]] ?? NULL;
-            $setNameByCode[$print["code"]] ??= $print["setName"];
-        }
-        foreach ($resEnPrints as $resPrint) {
-            $code = trim((string)($resPrint["code"] ?? ""));
-            if ($code !== "" && array_key_exists($code, $setNameByCode) === FALSE) {
-                $print = $this->getYgoResourcesPrint($code, "en", NULL, $resPrint);
-                $prints[$this->getPrintKey($print)] = $print;
-            }
-        }
-        foreach ($resFrPrints as $resPrint) {
-            $code = trim((string)($resPrint["code"] ?? ""));
-            if ($code === "") {
-                continue;
-            }
-            $setName = NULL;
-            foreach (["-EN", "-E", "-"] as $enRegion) {
-                $setName ??= $setNameByCode[preg_replace("/^([A-Z0-9]+)-FR?(?=[A-Z]?\d)/", "$1" . $enRegion, $code)] ?? NULL;
-            }
-            $print = $this->getYgoResourcesPrint($code, "fr", $setName, $resPrint);
-            $prints[$this->getPrintKey($print)] = $print;
-        }
-        return $prints;
-    }
 
-    private function getYgoResourcesPrint(string $code, string $language, ?string $setName, array $resPrint): array
-    {
-        return [
-            "code" => $code,
-            "language" => $language,
-            "setName" => $setName,
-            "rarity" => NULL,
-            "rarityCode" => NULL,
-            "releaseDate" => $this->getDate($resPrint["date"] ?? NULL),
-        ];
-    }
 
     private function getPrintKey(array $print): string
     {

@@ -4,23 +4,18 @@ namespace App\Service\Import;
 
 use DateTime;
 use RuntimeException;
-use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
-use Symfony\Component\Filesystem\Filesystem;
 
+/**
+ * Small batches with a pause between calls, YGOPRODeck bans the clients which download too much
+ */
 class YgoProDeckClient
 {
+    public const PAGE_SIZE = 200;
     private const BASE_URL = "https://db.ygoprodeck.com/api/v7/";
-    private const IMAGE_HOST = "images.ygoprodeck.com";
+    private const DELAY_BETWEEN_REQUEST_IN_MICROSECOND = 1000000;
 
-    private string $cacheDir;
-
-    public function __construct(
-        private readonly HttpClient $httpClient,
-        private readonly Filesystem $filesystem,
-        ParameterBagInterface $param
-    )
+    public function __construct(private readonly HttpClient $httpClient)
     {
-        $this->cacheDir = $param->get("VAR_DIR") . "/import/ygoprodeck";
     }
 
     /**
@@ -28,7 +23,7 @@ class YgoProDeckClient
      */
     public function getDatabaseVersion(): array
     {
-        $data = $this->httpClient->getJson(self::BASE_URL . "checkDBVer.php");
+        $data = $this->request("checkDBVer.php");
         if (isset($data[0]["database_version"], $data[0]["last_update"]) === FALSE) {
             throw new RuntimeException("Unexpected checkDBVer.php response");
         }
@@ -39,51 +34,52 @@ class YgoProDeckClient
     }
 
     /**
-     * Downloaded once per database version, the next runs read the local copy
+     * English cards sorted by id, the order is stable while the database version does not change
+     * @return array{cards: array, remaining: int}
      */
-    public function getCards(string $version, string $language): array
+    public function getPage(int $offset): array
     {
-        $url = self::BASE_URL . "cardinfo.php?misc=yes" . ($language === "en" ? "" : "&language=" . $language);
-        $data = $this->getCachedJson($version, "cardinfo_" . $language . ".json", $url);
-        if (isset($data["data"]) === FALSE || is_array($data["data"]) === FALSE) {
-            throw new RuntimeException("Unexpected cardinfo.php response for language " . $language);
+        $data = $this->request(sprintf("cardinfo.php?misc=yes&sort=id&num=%d&offset=%d", self::PAGE_SIZE, $offset));
+        if (isset($data["data"], $data["meta"]["rows_remaining"]) === FALSE) {
+            throw new RuntimeException("Unexpected cardinfo.php page at offset " . $offset);
         }
-        return $data["data"];
+        return ["cards" => $data["data"], "remaining" => (int)$data["meta"]["rows_remaining"]];
     }
 
-    public function getSets(string $version): array
+    /**
+     * Unknown ids and cards without translation are just missing from the result
+     * @param int[] $ids
+     */
+    public function getCardsByIds(array $ids, string $language): array
     {
-        return $this->getCachedJson($version, "cardsets.json", self::BASE_URL . "cardsets.php");
-    }
-
-    public function isImageUrl(string $url): bool
-    {
-        return parse_url($url, PHP_URL_SCHEME) === "https" && parse_url($url, PHP_URL_HOST) === self::IMAGE_HOST;
-    }
-
-    private function getCachedJson(string $version, string $fileName, string $url): array
-    {
-        $versionDir = $this->cacheDir . "/" . preg_replace("/[^0-9.]/", "", $version);
-        $filePath = $versionDir . "/" . $fileName;
-        if ($this->filesystem->exists($filePath) === FALSE) {
-            $this->removeOtherVersions($versionDir);
-            $this->filesystem->mkdir($versionDir);
-            $tmpPath = $filePath . ".tmp";
-            if ($this->httpClient->download($url, $tmpPath) === FALSE) {
-                throw new RuntimeException("Not found: " . $url);
-            }
-            json_decode(file_get_contents($tmpPath), TRUE, 512, JSON_THROW_ON_ERROR);
-            $this->filesystem->rename($tmpPath, $filePath, TRUE);
+        $cards = [];
+        foreach (array_chunk(array_values(array_unique($ids)), self::PAGE_SIZE) as $chunk) {
+            $url = "cardinfo.php?misc=yes&id=" . implode(",", $chunk) . ($language === "en" ? "" : "&language=" . $language);
+            $data = $this->request($url, TRUE);
+            $cards = [...$cards, ...($data["data"] ?? [])];
         }
-        return json_decode(file_get_contents($filePath), TRUE, 512, JSON_THROW_ON_ERROR);
+        return $cards;
     }
 
-    private function removeOtherVersions(string $versionDir): void
+    public function getSets(): array
     {
-        foreach (glob($this->cacheDir . "/*", GLOB_ONLYDIR) ?: [] as $dir) {
-            if ($dir !== $versionDir) {
-                $this->filesystem->remove($dir);
-            }
+        return $this->request("cardsets.php");
+    }
+
+    /**
+     * @param bool $isNotFoundEmpty YGOPRODeck answers 400 when none of the requested cards exists
+     */
+    private function request(string $path, bool $isNotFoundEmpty = FALSE): array
+    {
+        $response = $this->httpClient->get(self::BASE_URL . $path);
+        usleep(self::DELAY_BETWEEN_REQUEST_IN_MICROSECOND);
+        $statusCode = $response->getStatusCode();
+        if ($isNotFoundEmpty === TRUE && ($statusCode === 400 || $statusCode === 404)) {
+            return [];
         }
+        if ($statusCode !== 200) {
+            throw new RuntimeException(sprintf("GET %s returned HTTP %d", $path, $statusCode));
+        }
+        return json_decode((string)$response->getBody(), TRUE, 512, JSON_THROW_ON_ERROR);
     }
 }

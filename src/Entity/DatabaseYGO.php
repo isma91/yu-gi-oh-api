@@ -25,6 +25,15 @@ class DatabaseYGO
     #[ORM\Column(nullable: true)]
     private ?int $ygoresourcesRevision = null;
 
+    /**
+     * YGOPRODeck version read page by page, the pass is complete when every page is done
+     */
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $syncingVersion = null;
+
+    #[ORM\Column(options: ["default" => 0])]
+    private int $syncOffset = 0;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -62,6 +71,30 @@ class DatabaseYGO
     public function setYgoresourcesRevision(?int $ygoresourcesRevision): static
     {
         $this->ygoresourcesRevision = $ygoresourcesRevision;
+
+        return $this;
+    }
+
+    public function getSyncingVersion(): ?string
+    {
+        return $this->syncingVersion;
+    }
+
+    public function setSyncingVersion(?string $syncingVersion): static
+    {
+        $this->syncingVersion = $syncingVersion;
+
+        return $this;
+    }
+
+    public function getSyncOffset(): int
+    {
+        return $this->syncOffset;
+    }
+
+    public function setSyncOffset(int $syncOffset): static
+    {
+        $this->syncOffset = $syncOffset;
 
         return $this;
     }

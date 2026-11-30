@@ -51,6 +51,9 @@ class CardPrint
     #[Groups(["card_info", "set_info"])]
     private ?string $language = null;
 
+    #[ORM\Column(length: 20)]
+    private ?string $source = null;
+
     #[OA\Property(description: "Release date of the Print", type: "string", format: "date-time", nullable: true)]
     #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
     #[Groups(["card_info", "set_info"])]
@@ -129,6 +132,18 @@ class CardPrint
     public function setReleaseDate(?DateTimeInterface $releaseDate): static
     {
         $this->releaseDate = $releaseDate;
+
+        return $this;
+    }
+
+    public function getSource(): ?string
+    {
+        return $this->source;
+    }
+
+    public function setSource(string $source): static
+    {
+        $this->source = $source;
 
         return $this;
     }

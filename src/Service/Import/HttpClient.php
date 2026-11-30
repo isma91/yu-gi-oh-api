@@ -26,7 +26,7 @@ class HttpClient
     }
 
     /**
-     * 404 is returned as is, server errors and network failures are retried
+     * Client errors are returned as is, rate limit, server errors and network failures are retried
      */
     public function get(string $url, array $options = []): ResponseInterface
     {
@@ -35,7 +35,7 @@ class HttpClient
             try {
                 $response = $this->client->get($url, $options);
                 $statusCode = $response->getStatusCode();
-                if ($statusCode < 400 || $statusCode === 404) {
+                if ($statusCode < 500 && $statusCode !== 429) {
                     return $response;
                 }
                 $lastError = "HTTP " . $statusCode;
@@ -47,15 +47,6 @@ class HttpClient
             }
         }
         throw new RuntimeException(sprintf("GET %s failed after %d attempts: %s", $url, self::MAX_ATTEMPT, $lastError));
-    }
-
-    public function getJson(string $url): array
-    {
-        $response = $this->get($url);
-        if ($response->getStatusCode() !== 200) {
-            throw new RuntimeException(sprintf("GET %s returned HTTP %d", $url, $response->getStatusCode()));
-        }
-        return json_decode((string)$response->getBody(), TRUE, 512, JSON_THROW_ON_ERROR);
     }
 
     /**

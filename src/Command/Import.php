@@ -3,8 +3,9 @@
 namespace App\Command;
 
 use App\Entity\Card;
-use App\Entity\CardPicture;
+use App\Entity\CardImportState;
 use App\Entity\DatabaseYGO;
+use App\Repository\CardImportStateRepository;
 use App\Service\Import\CardImporter;
 use App\Service\Import\CardMapper;
 use App\Service\Import\ImportReport;
@@ -25,14 +26,23 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Throwable;
 
-#[AsCommand(name: "app:import", description: "Import or update every card from YGOPRODeck and YGOResources")]
+/**
+ * 1. When YGOPRODeck has a new version, read it page by page and process the cards whose hash changed,
+ *    the position is saved so the next run goes on, the cards not seen in a complete pass are removed.
+ * 2. Then retry the cards with a technical failure or not synced with YGOResources.
+ */
+#[AsCommand(name: "app:import", description: "Import or update the cards from YGOPRODeck and YGOResources")]
 class Import extends Command
 {
-    private const BATCH_SIZE = 50;
-    private const MAPPING_VERSION = 3;
+    private const MAPPING_VERSION = 1;
+    private const FAILURE_YGORESOURCES = "ygoresources";
+    private const FAILURE_PICTURE = "picture";
+
+    private array $assignedKonamiIds = [];
 
     public function __construct(
         private readonly EntityManagerInterface $em,
+        private readonly CardImportStateRepository $cardImportStateRepository,
         private readonly YgoProDeckClient $ygoProDeckClient,
         private readonly YgoResourcesClient $ygoResourcesClient,
         private readonly CardMapper $cardMapper,
@@ -50,7 +60,7 @@ class Import extends Command
 
     protected function configure(): void
     {
-        $this->addOption("limit", "l", InputOption::VALUE_REQUIRED, "Max number of new or changed cards to process in this run");
+        $this->addOption("limit", "l", InputOption::VALUE_REQUIRED, "Max number of new, changed or retried cards in this run");
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -67,7 +77,7 @@ class Import extends Command
         }
         $status = Command::SUCCESS;
         try {
-            $this->import($output, $limit === NULL ? NULL : (int)$limit);
+            $this->import($output, $limit === NULL ? PHP_INT_MAX : (int)$limit);
         } catch (Throwable $e) {
             $status = Command::FAILURE;
             $this->report->error("FATAL " . $e->getMessage());
@@ -84,169 +94,244 @@ class Import extends Command
         return $status;
     }
 
-    private function import(OutputInterface $output, ?int $limit): void
+    private function import(OutputInterface $output, int $budget): void
     {
         $databaseVersion = $this->ygoProDeckClient->getDatabaseVersion();
-        $version = $databaseVersion["version"];
-        $this->report->log(sprintf("Start, YGOPRODeck database %s, limit %s", $version, $limit ?? "none"));
-        $cardsEn = $this->ygoProDeckClient->getCards($version, "en");
-        $cardsFr = [];
-        foreach ($this->ygoProDeckClient->getCards($version, "fr") as $cardFr) {
-            $cardsFr[(int)$cardFr["id"]] = $cardFr;
-        }
-        $output->writeln(sprintf("YGOPRODeck %s: %d cards, %d in french", $version, count($cardsEn), count($cardsFr)));
         $this->invalidateYgoResourcesChanges();
-        $this->importSets($version);
-
-        [$cards, $byKonamiId, $byYgoprodeckId, $byPictureId, $incompletePictureCardIds] = $this->loadExistingCards();
-        $seenCardIds = [];
-        $assignedKonamiIds = [];
-        $nbProcessed = 0;
-        $nbRemaining = 0;
-        foreach ($cardsEn as $cardEn) {
-            if ($this->cardMapper->isSkill($cardEn) === TRUE) {
-                continue;
-            }
-            $data = $this->cardMapper->mapYgoProDeck($cardEn, $cardsFr[(int)$cardEn["id"]] ?? NULL);
-            $hash = hash("sha256", self::MAPPING_VERSION . json_encode($data, JSON_THROW_ON_ERROR));
-            $cardId = $this->findCardId($data, $byKonamiId, $byYgoprodeckId, $byPictureId);
-            if ($cardId !== NULL) {
-                $seenCardIds[$cardId] = TRUE;
-            }
-            $row = $cardId === NULL ? NULL : $cards[$cardId];
-            $isToProcess = $row === NULL || $row["sourceHash"] !== $hash || $row["removedAt"] !== NULL
-                || ($data["konamiId"] !== NULL && $row["ygoresourcesSyncedAt"] === NULL)
-                || isset($incompletePictureCardIds[$cardId]);
-            if ($isToProcess === FALSE) {
-                continue;
-            }
-            $conflict = $this->getIdentifierConflict($data, $cardId, $byKonamiId, $byYgoprodeckId, $assignedKonamiIds);
-            if ($conflict !== NULL) {
-                $this->report->error(sprintf("%s (%d) skipped: %s", $data["texts"]["en"]["name"], $data["ygoprodeckId"], $conflict));
-                continue;
-            }
-            if ($limit !== NULL && $nbProcessed >= $limit) {
-                $nbRemaining++;
-                continue;
-            }
-            $this->processCard($cardId, $data, $hash);
-            if ($data["konamiId"] !== NULL) {
-                $assignedKonamiIds[$data["konamiId"]] = TRUE;
-            }
-            $nbProcessed++;
-            if ($nbProcessed % self::BATCH_SIZE === 0) {
-                $this->flushAndClear();
-                $output->writeln(sprintf("%d cards processed", $nbProcessed));
-            }
+        if ($this->getDatabaseYGO()->getDatabaseVersion() !== $databaseVersion["version"]) {
+            $budget = $this->syncYgoProDeck($output, $databaseVersion, $budget);
+        } else {
+            $this->report->progress(sprintf("YGOPRODeck %s already imported", $databaseVersion["version"]));
         }
-        $this->flushAndClear();
+        if ($budget > 0) {
+            $this->retryPending($budget);
+        }
         foreach ($this->referenceResolver->getMissingTranslations() as $missing) {
             $this->report->error($missing);
         }
-        $this->report->remaining($nbRemaining);
-        if ($nbRemaining === 0) {
-            $this->markRemovedCards($cards, $seenCardIds);
+        $databaseYGO = $this->getDatabaseYGO();
+        if ($databaseYGO->getYgoresourcesRevision() === NULL && $this->ygoResourcesClient->getRevision() !== NULL) {
+            $databaseYGO->setYgoresourcesRevision($this->ygoResourcesClient->getRevision());
+            $this->em->flush();
         }
-        $this->saveDatabaseYGO($nbRemaining === 0 ? $databaseVersion : NULL);
     }
 
-    private function processCard(?int $cardId, array $data, string $hash): void
+    /**
+     * @return int budget left
+     */
+    private function syncYgoProDeck(OutputInterface $output, array $databaseVersion, int $budget): int
+    {
+        $version = $databaseVersion["version"];
+        if ($this->getDatabaseYGO()->getSyncingVersion() !== $version) {
+            $this->getDatabaseYGO()->setSyncingVersion($version)->setSyncOffset(0);
+            $this->em->flush();
+            $this->importSets();
+        }
+        $offset = $this->getDatabaseYGO()->getSyncOffset();
+        do {
+            $page = $this->ygoProDeckClient->getPage($offset);
+            [$budget, $nbRead] = $this->processPage($page["cards"], $version, $budget);
+            $offset += $nbRead;
+            $remaining = $page["remaining"] + count($page["cards"]) - $nbRead;
+            $this->flushAndClear();
+            $this->getDatabaseYGO()->setSyncOffset($offset);
+            $this->em->flush();
+            $this->report->progress(sprintf("YGOPRODeck %s: %d cards read, %d left", $version, $offset, $remaining));
+            $output->writeln(sprintf("%d cards read, %d left", $offset, $remaining));
+        } while ($remaining > 0 && $budget > 0);
+        if ($remaining > 0) {
+            return 0;
+        }
+        $removedIds = $this->cardImportStateRepository->markRemovedNotSeen($version);
+        if (empty($removedIds) === FALSE) {
+            $this->report->log("REMOVED card ids " . implode(", ", $removedIds));
+        }
+        $this->report->removed(count($removedIds));
+        $this->getDatabaseYGO()
+            ->setDatabaseVersion($version)
+            ->setLastUpdate($databaseVersion["lastUpdate"])
+            ->setSyncingVersion(NULL)
+            ->setSyncOffset(0);
+        $this->em->flush();
+        return $budget;
+    }
+
+    /**
+     * @return array{0: int, 1: int} budget left and number of cards read, less than the page when the budget is spent
+     */
+    private function processPage(array $cardsEn, string $version, int $budget): array
+    {
+        $cards = array_filter($cardsEn, fn(array $card) => $this->cardMapper->isSkill($card) === FALSE);
+        $cardsFr = [];
+        foreach ($this->ygoProDeckClient->getCardsByIds(array_column($cards, "id"), "fr") as $cardFr) {
+            $cardsFr[(int)$cardFr["id"]] = $cardFr;
+        }
+        $mapped = [];
+        foreach ($cards as $index => $cardEn) {
+            $mapped[$index] = $this->cardMapper->mapYgoProDeck($cardEn, $cardsFr[(int)$cardEn["id"]] ?? NULL);
+        }
+        $existing = $this->cardImportStateRepository->findForPage(
+            array_values(array_filter(array_column($mapped, "konamiId"))),
+            array_column($mapped, "ygoprodeckId"),
+            array_merge([], ...array_column($mapped, "pictureIds"))
+        );
+        $seenCardIds = [];
+        $nbRead = 0;
+        foreach ($cardsEn as $index => $cardEn) {
+            $data = $mapped[$index] ?? NULL;
+            if ($data !== NULL) {
+                $hash = hash("sha256", self::MAPPING_VERSION . json_encode($data, JSON_THROW_ON_ERROR));
+                $cardId = $this->findCardId($data, $existing);
+                $row = $cardId === NULL ? NULL : $existing["cards"][$cardId];
+                if ($row !== NULL && $row["sourceHash"] === $hash && $row["removedAt"] === NULL) {
+                    $seenCardIds[] = $cardId;
+                } elseif ($budget === 0) {
+                    break;
+                } else {
+                    $conflict = $this->getIdentifierConflict($data, $cardId, $existing["cards"]);
+                    if ($conflict === NULL) {
+                        $this->processCard($cardId, $data, $hash, $version);
+                        $budget--;
+                    } else {
+                        $this->report->error(sprintf("%s (%d) skipped: %s", $data["texts"]["en"]["name"], $data["ygoprodeckId"], $conflict));
+                    }
+                }
+            }
+            $nbRead++;
+        }
+        $this->cardImportStateRepository->markSeen($seenCardIds, $version);
+        return [$budget, $nbRead];
+    }
+
+    private function processCard(?int $cardId, array $data, string $hash, string $version): void
     {
         $card = $cardId === NULL ? NULL : $this->em->find(Card::class, $cardId);
         $isNew = $card === NULL;
         $card ??= new Card();
-        $errors = [];
-        $cardData = NULL;
-        $isSynced = FALSE;
+        $changes = $this->cardImporter->applyYgoProDeck($card, $data);
+        $state = $isNew === TRUE ? NULL : $this->cardImportStateRepository->findOneBy(["card" => $card]);
+        if ($state === NULL) {
+            $this->em->persist($card);
+            $state = (new CardImportState())->setCard($card);
+            $this->em->persist($state);
+        }
+        $state->setSourceHash($hash)->setSeenInVersion($version);
         if ($data["konamiId"] !== NULL) {
+            $this->assignedKonamiIds[$data["konamiId"]] = TRUE;
+        }
+        [$syncChanges, $errors] = $this->syncCard($card, $state, $state->getYgoresourcesSyncedAt() === NULL, $data["pictureIds"]);
+        $anomalies = $this->cardMapper->getAnomalies($data);
+        if (empty($anomalies) === FALSE) {
+            $this->report->anomaly($data["texts"]["en"]["name"] ?? "?", $data["ygoprodeckId"], $anomalies);
+        }
+        $this->report->card($isNew, $data["texts"]["en"]["name"] ?? "?", $data["ygoprodeckId"], [...$changes, ...$syncChanges], $errors);
+    }
+
+    /**
+     * YGOResources and pictures, each failure is kept in the state to be retried on the next run
+     * @param int[]|null $pictureIds NULL to only retry the pictures already known
+     * @return array{0: string[], 1: string[]} changes and errors
+     */
+    private function syncCard(Card $card, CardImportState $state, bool $isYgoResourcesNeeded, ?array $pictureIds): array
+    {
+        $changes = [];
+        $errors = [];
+        $failures = [];
+        if ($card->getKonamiId() !== NULL && $isYgoResourcesNeeded === TRUE) {
             try {
-                $cardData = $this->ygoResourcesClient->getCard($data["konamiId"]);
-                $isSynced = TRUE;
+                $cardData = $this->ygoResourcesClient->getCard($card->getKonamiId());
+                if ($cardData !== NULL) {
+                    $changes = $this->cardImporter->applyYgoResources($card, $this->cardMapper->mapYgoResources($cardData));
+                }
+                $state->setYgoresourcesSyncedAt(new DateTime());
             } catch (RuntimeException $e) {
+                $failures[] = self::FAILURE_YGORESOURCES;
                 $errors[] = "YGOResources: " . $e->getMessage();
             }
         }
-        $changes = $this->cardImporter->apply($card, $this->cardMapper->mergeYgoResources($data, $cardData));
-        $card->setSourceHash($hash)->setYgoresourcesSyncedAt($isSynced === TRUE ? new DateTime() : NULL);
-        if ($isNew === TRUE) {
-            $this->em->persist($card);
+        $pictures = $pictureIds === NULL
+            ? array_filter($card->getPictures()->toArray(), fn($picture) => PictureImporter::isComplete($picture) === FALSE)
+            : $this->cardImporter->applyPictures($card, $pictureIds);
+        $pictureErrors = [];
+        foreach ($pictures as $picture) {
+            $pictureErrors = [...$pictureErrors, ...$this->pictureImporter->download($picture)];
         }
-        foreach ($this->cardImporter->applyPictures($card, $data["images"]) as $picture) {
-            $errors = [...$errors, ...$this->pictureImporter->download($picture["entity"], $picture["urls"])];
+        if (empty($pictureErrors) === FALSE) {
+            $failures[] = self::FAILURE_PICTURE;
         }
-        $this->report->card($isNew, $card->getTranslation("en")?->getName() ?? "?", $data["ygoprodeckId"], $changes, $errors);
+        $state->setFailures($failures);
+        return [$changes, [...$errors, ...$pictureErrors]];
+    }
+
+    /**
+     * Cards with a failure or never synced with YGOResources, without any YGOPRODeck call
+     */
+    private function retryPending(int $budget): void
+    {
+        $pending = $this->cardImportStateRepository->findPending(min($budget, 1000));
+        foreach ($pending as $index => ["cardId" => $cardId]) {
+            $card = $this->em->find(Card::class, $cardId);
+            $state = $this->cardImportStateRepository->findOneBy(["card" => $card]);
+            $isYgoResourcesNeeded = $state->getYgoresourcesSyncedAt() === NULL || in_array(self::FAILURE_YGORESOURCES, $state->getFailures(), TRUE);
+            [$changes, $errors] = $this->syncCard($card, $state, $isYgoResourcesNeeded, NULL);
+            $state->setUpdatedAt(new DateTime());
+            $this->report->card(FALSE, $card->getTranslation("en")?->getName() ?? "?", $card->getYgoprodeckId(), ["retry", ...$changes], $errors);
+            if (($index + 1) % 50 === 0) {
+                $this->flushAndClear();
+            }
+        }
+        $this->flushAndClear();
+        if (empty($pending) === FALSE) {
+            $this->report->log(sprintf("Retried cards: %d", count($pending)));
+        }
     }
 
     /**
      * konamiId is stable between TCG and OCG, ygoprodeckId can change, picture id is the last resort
      */
-    private function findCardId(array $data, array $byKonamiId, array $byYgoprodeckId, array $byPictureId): ?int
+    private function findCardId(array $data, array $existing): ?int
     {
-        if ($data["konamiId"] !== NULL && isset($byKonamiId[$data["konamiId"]]) === TRUE) {
-            return $byKonamiId[$data["konamiId"]];
+        foreach (["konamiId", "ygoprodeckId"] as $key) {
+            foreach ($existing["cards"] as $id => $row) {
+                if ($data[$key] !== NULL && $row[$key] === $data[$key]) {
+                    return $id;
+                }
+            }
         }
-        if (isset($byYgoprodeckId[$data["ygoprodeckId"]]) === TRUE) {
-            return $byYgoprodeckId[$data["ygoprodeckId"]];
-        }
-        foreach ($data["images"] as $image) {
-            if (isset($byPictureId[$image["id"]]) === TRUE) {
-                return $byPictureId[$image["id"]];
+        foreach ($data["pictureIds"] as $pictureId) {
+            if (isset($existing["byPictureId"][$pictureId]) === TRUE) {
+                return $existing["byPictureId"][$pictureId];
             }
         }
         return NULL;
     }
 
-    private function getIdentifierConflict(array $data, ?int $cardId, array $byKonamiId, array $byYgoprodeckId, array $assignedKonamiIds): ?string
+    private function getIdentifierConflict(array $data, ?int $cardId, array $cards): ?string
     {
-        $konamiId = $data["konamiId"];
-        if ($konamiId !== NULL && (($byKonamiId[$konamiId] ?? $cardId) !== $cardId || ($cardId === NULL && isset($assignedKonamiIds[$konamiId])))) {
-            return "konamiId " . $konamiId . " already used by another card";
+        foreach ($cards as $id => $row) {
+            if ($id === $cardId) {
+                continue;
+            }
+            if ($data["konamiId"] !== NULL && $row["konamiId"] === $data["konamiId"]) {
+                return "konamiId " . $data["konamiId"] . " already used by another card";
+            }
+            if ($row["ygoprodeckId"] === $data["ygoprodeckId"]) {
+                return "ygoprodeckId already used by another card";
+            }
         }
-        if (($byYgoprodeckId[$data["ygoprodeckId"]] ?? $cardId) !== $cardId) {
-            return "ygoprodeckId already used by another card";
+        if ($cardId === NULL && $data["konamiId"] !== NULL && isset($this->assignedKonamiIds[$data["konamiId"]]) === TRUE) {
+            return "konamiId " . $data["konamiId"] . " already imported in this run";
         }
         return NULL;
     }
 
     /**
-     * @return array{0: array<int, array>, 1: array<int, int>, 2: array<int, int>, 3: array<int, int>, 4: array<int, bool>}
-     */
-    private function loadExistingCards(): array
-    {
-        $cards = [];
-        $byKonamiId = [];
-        $byYgoprodeckId = [];
-        $rows = $this->em->createQuery(
-            "SELECT c.id, c.konamiId, c.ygoprodeckId, c.sourceHash, c.ygoresourcesSyncedAt, c.removedAt FROM " . Card::class . " c"
-        )->getArrayResult();
-        foreach ($rows as $row) {
-            $cards[$row["id"]] = $row;
-            if ($row["konamiId"] !== NULL) {
-                $byKonamiId[$row["konamiId"]] = $row["id"];
-            }
-            $byYgoprodeckId[$row["ygoprodeckId"]] = $row["id"];
-        }
-        $byPictureId = [];
-        $incompletePictureCardIds = [];
-        $pictures = $this->em->createQuery(
-            "SELECT p.idYGO, IDENTITY(p.card) AS cardId, p.picture, p.pictureSmall, p.artwork FROM " . CardPicture::class . " p"
-        )->getArrayResult();
-        foreach ($pictures as $picture) {
-            $byPictureId[$picture["idYGO"]] = (int)$picture["cardId"];
-            if ($picture["picture"] === NULL || $picture["pictureSmall"] === NULL || $picture["artwork"] === NULL) {
-                $incompletePictureCardIds[(int)$picture["cardId"]] = TRUE;
-            }
-        }
-        return [$cards, $byKonamiId, $byYgoprodeckId, $byPictureId, $incompletePictureCardIds];
-    }
-
-    /**
-     * Cards changed on YGOResources since the last import are fetched again
+     * Cards changed on YGOResources since the last import are synced again
      */
     private function invalidateYgoResourcesChanges(): void
     {
         $databaseYGO = $this->getDatabaseYGO();
-        $revision = $databaseYGO?->getYgoresourcesRevision();
+        $revision = $databaseYGO->getYgoresourcesRevision();
         if ($revision === NULL) {
             return;
         }
@@ -256,23 +341,16 @@ class Import extends Command
             $this->report->error("YGOResources manifest: " . $e->getMessage());
             return;
         }
-        foreach ($konamiIds as $konamiId) {
-            $this->ygoResourcesClient->removeFromCache($konamiId);
-        }
-        foreach (array_chunk($konamiIds, 1000) as $chunk) {
-            $this->em->createQuery("UPDATE " . Card::class . " c SET c.ygoresourcesSyncedAt = NULL WHERE c.konamiId IN (:ids)")
-                ->setParameter("ids", $chunk)
-                ->execute();
-        }
+        $this->cardImportStateRepository->invalidateYgoResources($konamiIds);
         $databaseYGO->setYgoresourcesRevision($this->ygoResourcesClient->getRevision() ?? $revision);
         $this->em->flush();
         $this->report->log(sprintf("YGOResources: %d cards changed since revision %d", count($konamiIds), $revision));
     }
 
-    private function importSets(string $version): void
+    private function importSets(): void
     {
         $nbChanged = 0;
-        foreach ($this->ygoProDeckClient->getSets($version) as $set) {
+        foreach ($this->ygoProDeckClient->getSets() as $set) {
             $name = trim((string)($set["set_name"] ?? ""));
             $code = trim((string)($set["set_code"] ?? ""));
             if ($name === "" || $code === "") {
@@ -288,54 +366,15 @@ class Import extends Command
         $this->report->log(sprintf("Sets created or updated: %d", $nbChanged));
     }
 
-    /**
-     * Only after a complete pass, a card not processed yet could still be matched by another identifier
-     */
-    private function markRemovedCards(array $cards, array $seenCardIds): void
+    private function getDatabaseYGO(): DatabaseYGO
     {
-        $removedIds = [];
-        foreach ($cards as $id => $row) {
-            if ($row["removedAt"] === NULL && isset($seenCardIds[$id]) === FALSE) {
-                $removedIds[] = $id;
-            }
-        }
-        foreach (array_chunk($removedIds, 1000) as $chunk) {
-            $this->em->createQuery("UPDATE " . Card::class . " c SET c.removedAt = :now WHERE c.id IN (:ids)")
-                ->setParameter("now", new DateTime())
-                ->setParameter("ids", $chunk)
-                ->execute();
-        }
-        if (empty($removedIds) === FALSE) {
-            $this->report->log("REMOVED card ids " . implode(", ", $removedIds));
-        }
-        $this->report->removed(count($removedIds));
-    }
-
-    /**
-     * The YGOPRODeck version is saved only when every card is up to date
-     */
-    private function saveDatabaseYGO(?array $databaseVersion): void
-    {
-        $databaseYGO = $this->getDatabaseYGO();
+        $databaseYGO = $this->em->getRepository(DatabaseYGO::class)->findOneBy([], ["id" => "DESC"]);
         if ($databaseYGO === NULL) {
-            if ($databaseVersion === NULL && $this->ygoResourcesClient->getRevision() === NULL) {
-                return;
-            }
             $databaseYGO = new DatabaseYGO();
             $this->em->persist($databaseYGO);
+            $this->em->flush();
         }
-        if ($databaseVersion !== NULL) {
-            $databaseYGO->setDatabaseVersion($databaseVersion["version"])->setLastUpdate($databaseVersion["lastUpdate"]);
-        }
-        if ($databaseYGO->getYgoresourcesRevision() === NULL) {
-            $databaseYGO->setYgoresourcesRevision($this->ygoResourcesClient->getRevision());
-        }
-        $this->em->flush();
-    }
-
-    private function getDatabaseYGO(): ?DatabaseYGO
-    {
-        return $this->em->getRepository(DatabaseYGO::class)->findOneBy([], ["id" => "DESC"]);
+        return $databaseYGO;
     }
 
     private function flushAndClear(): void

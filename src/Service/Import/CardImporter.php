@@ -7,16 +7,22 @@ use App\Entity\CardPicture;
 use App\Entity\CardPrint;
 use App\Entity\CardTextHistory;
 use App\Entity\CardTranslation;
+use App\Entity\Set;
 use DateTime;
 use DateTimeInterface;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Apply the normalized data of CardMapper on a Card
+ * Apply the data of each source on a Card. Every translation and print keeps its source:
+ * a source never overwrites the data of the source preferred for it, so a source can be applied alone.
  */
 class CardImporter
 {
+    public const SOURCE_YGOPRODECK = "ygoprodeck";
+    public const SOURCE_YGORESOURCES = "ygoresources";
+    private const PREFERRED_TEXT_SOURCE = ["en" => self::SOURCE_YGOPRODECK, "fr" => self::SOURCE_YGORESOURCES];
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly ReferenceResolver $referenceResolver
@@ -27,9 +33,8 @@ class CardImporter
     /**
      * @return string[] what changed, for the import log
      */
-    public function apply(Card $card, array $data): array
+    public function applyYgoProDeck(Card $card, array $data): array
     {
-        $changes = [];
         $card->setYgoprodeckId($data["ygoprodeckId"])
             ->setKonamiId($data["konamiId"] ?? $card->getKonamiId())
             ->setLevel($data["level"])
@@ -46,29 +51,52 @@ class CardImporter
             ->setOcgReleaseDate($this->getDate($data["ocgReleaseDate"], $card->getOcgReleaseDate()))
             ->setRemovedAt(NULL);
         $this->applyReferences($card, $data);
-        foreach (["en", "fr"] as $language) {
-            if ($this->applyTexts($card, $language, $data["texts"][$language] ?? NULL) === TRUE) {
-                $changes[] = "text " . $language;
+        $changes = $this->applyAllTexts($card, $data["texts"], self::SOURCE_YGOPRODECK);
+        $printChange = $this->applyPrints($card, $data["prints"], self::SOURCE_YGOPRODECK);
+        return $printChange === NULL ? $changes : [...$changes, $printChange];
+    }
+
+    /**
+     * Official texts, release dates of the english prints and french prints, linked to the Set of the english print
+     * @return string[] what changed, for the import log
+     */
+    public function applyYgoResources(Card $card, array $data): array
+    {
+        $changes = $this->applyAllTexts($card, $data["texts"], self::SOURCE_YGORESOURCES);
+        $ygoProDeckPrints = [];
+        foreach ($card->getPrints() as $cardPrint) {
+            if ($cardPrint->getSource() === self::SOURCE_YGOPRODECK) {
+                $ygoProDeckPrints[$cardPrint->getCode()][] = $cardPrint;
             }
         }
-        $printChange = $this->applyPrints($card, $data["prints"]);
-        if ($printChange !== NULL) {
-            $changes[] = $printChange;
+        $prints = [];
+        foreach ($data["prints"] as $print) {
+            if ($print["language"] === "en" && isset($ygoProDeckPrints[$print["code"]]) === TRUE) {
+                foreach ($ygoProDeckPrints[$print["code"]] as $cardPrint) {
+                    if ($cardPrint->getReleaseDate() === NULL && $print["releaseDate"] !== NULL) {
+                        $cardPrint->setReleaseDate(new DateTime($print["releaseDate"]));
+                    }
+                }
+                continue;
+            }
+            $prints[] = [...$print, "rarity" => NULL, "rarityCode" => NULL, "set" => $this->findEnglishSet($print, $ygoProDeckPrints)];
         }
-        return $changes;
+        $printChange = $this->applyPrints($card, $prints, self::SOURCE_YGORESOURCES);
+        return $printChange === NULL ? $changes : [...$changes, $printChange];
     }
 
     /**
      * A picture already known on another Card is moved, YGOPRODeck can merge two cards into one
-     * @return array<int, array{entity: CardPicture, urls: array}> pictures with missing files
+     * @param int[] $pictureIds
+     * @return CardPicture[] pictures with missing files
      */
-    public function applyPictures(Card $card, array $images): array
+    public function applyPictures(Card $card, array $pictureIds): array
     {
         $toDownload = [];
-        foreach ($images as $image) {
-            $cardPicture = $this->findPicture($card, $image["id"]);
+        foreach ($pictureIds as $pictureId) {
+            $cardPicture = $this->findPicture($card, $pictureId);
             if ($cardPicture === NULL) {
-                $cardPicture = (new CardPicture())->setIdYGO($image["id"]);
+                $cardPicture = (new CardPicture())->setIdYGO($pictureId);
                 $this->em->persist($cardPicture);
             }
             if ($cardPicture->getCard() !== $card) {
@@ -76,7 +104,7 @@ class CardImporter
                 $card->addPicture($cardPicture);
             }
             if (PictureImporter::isComplete($cardPicture) === FALSE) {
-                $toDownload[] = ["entity" => $cardPicture, "urls" => $image];
+                $toDownload[] = $cardPicture;
             }
         }
         return $toDownload;
@@ -129,26 +157,49 @@ class CardImporter
     }
 
     /**
-     * The replaced text goes to CardTextHistory, a translation is never removed when a source loses it
+     * @param array<string, ?array> $texts
+     * @return string[]
+     */
+    private function applyAllTexts(Card $card, array $texts, string $source): array
+    {
+        $changes = [];
+        foreach ($texts as $language => $text) {
+            if ($text !== NULL && $this->applyTexts($card, $language, $text, $source) === TRUE) {
+                $changes[] = sprintf("text %s (%s)", $language, $source);
+            }
+        }
+        return $changes;
+    }
+
+    /**
+     * A text changed by its own source goes to CardTextHistory, not a text replaced by the preferred source,
+     * a translation is never removed when a source loses it
      * @return bool TRUE when the text changed
      */
-    private function applyTexts(Card $card, string $language, ?array $texts): bool
+    private function applyTexts(Card $card, string $language, array $texts, string $source): bool
     {
         $translation = $card->getTranslation($language);
+        $canWrite = $translation === NULL || $translation->getSource() === $source || (self::PREFERRED_TEXT_SOURCE[$language] ?? NULL) === $source;
+        if ($canWrite === FALSE || $texts["name"] === NULL) {
+            return FALSE;
+        }
         $old = $translation === NULL ? NULL : [
             "name" => $translation->getName(),
             "description" => $translation->getDescription(),
             "pendulumDescription" => $translation->getPendulumDescription(),
         ];
         $new = [
-            "name" => $texts["name"] ?? $old["name"] ?? NULL,
-            "description" => $texts["description"] ?? NULL,
-            "pendulumDescription" => $texts["pendulumDescription"] ?? NULL,
+            "name" => $texts["name"],
+            "description" => $texts["description"],
+            "pendulumDescription" => $texts["pendulumDescription"],
         ];
-        if ($new["name"] === NULL || $old === $new) {
+        if ($old === $new) {
+            if ($translation->getSource() !== $source) {
+                $translation->setSource($source);
+            }
             return FALSE;
         }
-        if ($old !== NULL) {
+        if ($old !== NULL && $translation->getSource() === $source) {
             $history = (new CardTextHistory())
                 ->setLanguage($language)
                 ->setName($old["name"])
@@ -163,7 +214,8 @@ class CardImporter
             $card->addTranslation($translation);
             $this->em->persist($translation);
         }
-        $translation->setName($new["name"])
+        $translation->setSource($source)
+            ->setName($new["name"])
             ->setSlugName($this->referenceResolver->slugify($new["name"]))
             ->setDescription($new["description"])
             ->setSlugDescription($this->slugifyNullable($new["description"]))
@@ -178,13 +230,39 @@ class CardImporter
     }
 
     /**
+     * French codes are the english ones with the region changed (RP01-FR001 -> RP01-EN001, AST-FR070 -> AST-070),
+     * the old ones with another prefix (SDP-F088 -> PSV-088) stay without Set
+     * @param array<string, CardPrint[]> $ygoProDeckPrints
+     */
+    private function findEnglishSet(array $print, array $ygoProDeckPrints): ?Set
+    {
+        if ($print["language"] !== "fr") {
+            return NULL;
+        }
+        foreach (["-EN", "-E", "-"] as $enRegion) {
+            $enCode = preg_replace("/^([A-Z0-9]+)-FR?(?=[A-Z]?\d)/", "$1" . $enRegion, $print["code"]);
+            $set = ($ygoProDeckPrints[$enCode][0] ?? NULL)?->getSet();
+            if ($set !== NULL) {
+                return $set;
+            }
+        }
+        return NULL;
+    }
+
+    /**
+     * Only the prints of this source are added, updated or removed
      * @return string|null summary of the change, NULL when nothing changed
      */
-    private function applyPrints(Card $card, array $prints): ?string
+    private function applyPrints(Card $card, array $prints, string $source): ?string
     {
         $existing = [];
+        $otherSourceCodes = [];
         foreach ($card->getPrints() as $cardPrint) {
-            $existing[$this->getPrintKey($cardPrint->getLanguage(), $cardPrint->getCode(), $cardPrint->getRarity()?->getName())] = $cardPrint;
+            if ($cardPrint->getSource() === $source) {
+                $existing[$this->getPrintKey($cardPrint->getLanguage(), $cardPrint->getCode(), $cardPrint->getRarity()?->getName())] = $cardPrint;
+            } else {
+                $otherSourceCodes[$cardPrint->getLanguage() . "|" . $cardPrint->getCode()] = $cardPrint;
+            }
         }
         $nbAdded = 0;
         $nbUpdated = 0;
@@ -198,19 +276,22 @@ class CardImporter
             $cardPrint = $existing[$key] ?? NULL;
             unset($existing[$key]);
             if ($cardPrint === NULL) {
-                $cardPrint = (new CardPrint())->setCode($print["code"])->setLanguage($print["language"]);
+                $cardPrint = (new CardPrint())->setCode($print["code"])->setLanguage($print["language"])->setSource($source);
                 $card->addPrint($cardPrint);
                 $this->em->persist($cardPrint);
                 $nbAdded++;
             }
-            $set = NULL;
-            if ($print["setName"] !== NULL) {
+            $set = $print["set"] ?? NULL;
+            if ($set === NULL && ($print["setName"] ?? NULL) !== NULL) {
                 $set = $this->referenceResolver->getSet($print["setName"], explode("-", $print["code"])[0]);
             }
             $rarity = $print["rarity"] === NULL ? NULL : $this->referenceResolver->getRarity($print["rarity"], $print["rarityCode"]);
-            $releaseDate = $this->getDate($print["releaseDate"], $cardPrint->getReleaseDate());
+            $duplicate = $otherSourceCodes[$print["language"] . "|" . $print["code"]] ?? NULL;
+            $releaseDate = $print["releaseDate"] !== NULL
+                ? $this->getDate($print["releaseDate"], $cardPrint->getReleaseDate())
+                : ($cardPrint->getReleaseDate() ?? $duplicate?->getReleaseDate());
             $isChanged = $cardPrint->getSet() !== $set || $cardPrint->getRarity() !== $rarity
-                || $cardPrint->getReleaseDate()?->format("Y-m-d") !== $releaseDate?->format("Y-m-d");
+                || $cardPrint->getReleaseDate() !== $releaseDate;
             if ($isChanged === TRUE) {
                 $cardPrint->setSet($set)->setRarity($rarity)->setReleaseDate($releaseDate);
                 $nbUpdated += $cardPrint->getId() === NULL ? 0 : 1;
@@ -219,10 +300,21 @@ class CardImporter
         foreach ($existing as $cardPrint) {
             $card->removePrint($cardPrint);
         }
-        if ($nbAdded === 0 && $nbUpdated === 0 && count($existing) === 0) {
+        $nbRemoved = count($existing);
+        if ($source === self::SOURCE_YGOPRODECK) {
+            foreach ($prints as $print) {
+                $duplicate = $otherSourceCodes[$print["language"] . "|" . $print["code"]] ?? NULL;
+                if ($duplicate !== NULL && $duplicate->getRarity() === NULL) {
+                    $card->removePrint($duplicate);
+                    unset($otherSourceCodes[$print["language"] . "|" . $print["code"]]);
+                    $nbRemoved++;
+                }
+            }
+        }
+        if ($nbAdded === 0 && $nbUpdated === 0 && $nbRemoved === 0) {
             return NULL;
         }
-        return sprintf("prints +%d ~%d -%d", $nbAdded, $nbUpdated, count($existing));
+        return sprintf("prints %s +%d ~%d -%d", $source, $nbAdded, $nbUpdated, $nbRemoved);
     }
 
     private function getPrintKey(string $language, string $code, ?string $rarity): string

@@ -32,6 +32,9 @@ class CardTranslation
     #[Groups(["search_card", "card_info", "card_random_info"])]
     private ?string $language = null;
 
+    #[ORM\Column(length: 20)]
+    private ?string $source = null;
+
     #[OA\Property(description: "Name of the Card", type: "string", maxLength: 255, nullable: false)]
     #[ORM\Column(length: 255)]
     #[Groups(["search_card", "card_info", "card_random_info"])]
@@ -153,6 +156,18 @@ class CardTranslation
     public function setSlugPendulumDescription(?string $slugPendulumDescription): static
     {
         $this->slugPendulumDescription = $slugPendulumDescription;
+
+        return $this;
+    }
+
+    public function getSource(): ?string
+    {
+        return $this->source;
+    }
+
+    public function setSource(string $source): static
+    {
+        $this->source = $source;
 
         return $this;
     }

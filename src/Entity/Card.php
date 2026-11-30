@@ -154,12 +154,6 @@ class Card
     #[Groups(["card_info"])]
     private Collection $textHistories;
 
-    #[ORM\Column(length: 64, nullable: true)]
-    private ?string $sourceHash = null;
-
-    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
-    private ?DateTimeInterface $ygoresourcesSyncedAt = null;
-
     #[OA\Property(description: "Date when the Card disappeared from the source", type: "string", format: "date-time", nullable: true)]
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     #[Groups(["card_info"])]
@@ -598,29 +592,9 @@ class Card
         return $this;
     }
 
-    public function getSourceHash(): ?string
-    {
-        return $this->sourceHash;
-    }
 
-    public function setSourceHash(?string $sourceHash): static
-    {
-        $this->sourceHash = $sourceHash;
 
-        return $this;
-    }
 
-    public function getYgoresourcesSyncedAt(): ?DateTimeInterface
-    {
-        return $this->ygoresourcesSyncedAt;
-    }
-
-    public function setYgoresourcesSyncedAt(?DateTimeInterface $ygoresourcesSyncedAt): static
-    {
-        $this->ygoresourcesSyncedAt = $ygoresourcesSyncedAt;
-
-        return $this;
-    }
 
     public function getRemovedAt(): ?DateTimeInterface
     {

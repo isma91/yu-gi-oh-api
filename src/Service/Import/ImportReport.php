@@ -13,8 +13,10 @@ class ImportReport
     private const MAX_ERROR_IN_SUMMARY = 20;
 
     private string $filePath;
-    private array $counts = ["added" => 0, "updated" => 0, "removed" => 0, "remaining" => 0];
+    private array $counts = ["added" => 0, "updated" => 0, "removed" => 0];
     private array $errors = [];
+    private array $anomalies = [];
+    private string $progress = "";
     private float $startedAt;
 
     public function __construct(private readonly Filesystem $filesystem, ParameterBagInterface $param)
@@ -47,9 +49,20 @@ class ImportReport
         $this->counts["removed"] += $nb;
     }
 
-    public function remaining(int $nb): void
+    public function progress(string $progress): void
     {
-        $this->counts["remaining"] = $nb;
+        $this->progress = $progress;
+        $this->log($progress);
+    }
+
+    /**
+     * Data missing while the kind of card says it should exist, reported but not retried
+     */
+    public function anomaly(string $name, int $ygoprodeckId, array $anomalies): void
+    {
+        $message = sprintf("%s (%d) %s", $name, $ygoprodeckId, implode(", ", $anomalies));
+        $this->anomalies[] = $message;
+        $this->log("ANOMALY " . $message);
     }
 
     public function error(string $message): void
@@ -67,17 +80,17 @@ class ImportReport
     {
         $lines = [
             sprintf("Import done in %ds", (int)(microtime(TRUE) - $this->startedAt)),
-            sprintf(
-                "Cards added: %d, updated: %d, removed: %d, still to process: %d",
-                $this->counts["added"], $this->counts["updated"], $this->counts["removed"], $this->counts["remaining"]
-            ),
-            sprintf("Errors: %d", count($this->errors)),
+            sprintf("Cards added: %d, updated: %d, removed: %d", $this->counts["added"], $this->counts["updated"], $this->counts["removed"]),
+            $this->progress,
         ];
-        foreach (array_slice($this->errors, 0, self::MAX_ERROR_IN_SUMMARY) as $error) {
-            $lines[] = "- " . $error;
-        }
-        if (count($this->errors) > self::MAX_ERROR_IN_SUMMARY) {
-            $lines[] = sprintf("- ... %d more in %s", count($this->errors) - self::MAX_ERROR_IN_SUMMARY, basename($this->filePath));
+        foreach (["Errors" => $this->errors, "Anomalies" => $this->anomalies] as $title => $messages) {
+            $lines[] = sprintf("%s: %d", $title, count($messages));
+            foreach (array_slice($messages, 0, self::MAX_ERROR_IN_SUMMARY) as $message) {
+                $lines[] = "- " . $message;
+            }
+            if (count($messages) > self::MAX_ERROR_IN_SUMMARY) {
+                $lines[] = sprintf("- ... %d more in %s", count($messages) - self::MAX_ERROR_IN_SUMMARY, basename($this->filePath));
+            }
         }
         return implode("\n", $lines);
     }
