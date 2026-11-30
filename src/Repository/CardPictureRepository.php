@@ -4,7 +4,9 @@ namespace App\Repository;
 
 use App\Entity\CardPicture;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * @extends ServiceEntityRepository<CardPicture>
@@ -19,6 +21,33 @@ class CardPictureRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, CardPicture::class);
+    }
+
+    /**
+     * @param string[] $uuids
+     * @return array<string, CardPicture> by uuid, unknown or malformed uuids are just missing
+     */
+    public function findByUuids(array $uuids): array
+    {
+        $binaries = [];
+        foreach (array_unique($uuids) as $uuid) {
+            if (is_string($uuid) === TRUE && Uuid::isValid($uuid) === TRUE) {
+                $binaries[] = Uuid::fromString($uuid)->toBinary();
+            }
+        }
+        if (empty($binaries) === TRUE) {
+            return [];
+        }
+        $result = [];
+        $entities = $this->createQueryBuilder("p")
+            ->where("p.uuid IN (:uuids)")
+            ->setParameter("uuids", $binaries, ArrayParameterType::BINARY)
+            ->getQuery()
+            ->getResult();
+        foreach ($entities as $entity) {
+            $result[$entity->getUuid()->toRfc4122()] = $entity;
+        }
+        return $result;
     }
 
 

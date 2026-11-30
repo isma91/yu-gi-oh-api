@@ -10,7 +10,7 @@ use Doctrine\Migrations\AbstractMigration;
 /**
  * Auto-generated Migration: Please modify to your needs!
  */
-final class Version20261130111803 extends AbstractMigration
+final class Version20261130114353 extends AbstractMigration
 {
     public function getDescription(): string
     {
@@ -27,6 +27,8 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('CREATE TABLE card_link_arrow (card_id INT NOT NULL, link_arrow_id INT NOT NULL, INDEX IDX_1BFE2FEE4ACC9A20 (card_id), INDEX IDX_1BFE2FEEFD5E16D6 (link_arrow_id), PRIMARY KEY(card_id, link_arrow_id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE card_format (card_id INT NOT NULL, format_id INT NOT NULL, INDEX IDX_AC8521AB4ACC9A20 (card_id), INDEX IDX_AC8521ABD629F605 (format_id), PRIMARY KEY(card_id, format_id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE card_attribute (id INT AUTO_INCREMENT NOT NULL, name_en VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name_en VARCHAR(255) NOT NULL, slug_name_fr VARCHAR(255) DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_8E720CAF76B037F5 (slug_name_en), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_collection (id INT AUTO_INCREMENT NOT NULL, user_id INT NOT NULL, picture_id INT DEFAULT NULL, uuid BINARY(16) NOT NULL COMMENT \'(DC2Type:uuid)\', name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, description LONGTEXT DEFAULT NULL, is_public TINYINT(1) DEFAULT 0 NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_903FF83CD17F50A6 (uuid), INDEX IDX_903FF83CA76ED395 (user_id), INDEX IDX_903FF83CEE45BDBF (picture_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE card_collection_item (id INT AUTO_INCREMENT NOT NULL, card_collection_id INT NOT NULL, card_id INT NOT NULL, print_id INT DEFAULT NULL, quantity INT NOT NULL, card_condition VARCHAR(20) DEFAULT NULL, edition VARCHAR(20) DEFAULT NULL, INDEX IDX_3B4B167D21339FDC (card_collection_id), INDEX IDX_3B4B167D4ACC9A20 (card_id), INDEX IDX_3B4B167DC62133AC (print_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE card_import_state (id INT AUTO_INCREMENT NOT NULL, card_id INT NOT NULL, source_hash VARCHAR(64) DEFAULT NULL, seen_in_version VARCHAR(20) DEFAULT NULL, ygoresources_synced_at DATETIME DEFAULT NULL, failures JSON NOT NULL COMMENT \'(DC2Type:json)\', created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_5EFBD3304ACC9A20 (card_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE card_picture (id INT AUTO_INCREMENT NOT NULL, card_id INT NOT NULL, uuid BINARY(16) NOT NULL COMMENT \'(DC2Type:uuid)\', picture LONGTEXT DEFAULT NULL, picture_small LONGTEXT DEFAULT NULL, artwork LONGTEXT DEFAULT NULL, id_ygo INT NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_41C1C5FFD17F50A6 (uuid), UNIQUE INDEX UNIQ_41C1C5FFCD74E33E (id_ygo), INDEX IDX_41C1C5FF4ACC9A20 (card_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE card_print (id INT AUTO_INCREMENT NOT NULL, card_id INT NOT NULL, set_id INT DEFAULT NULL, rarity_id INT DEFAULT NULL, code VARCHAR(50) NOT NULL, language VARCHAR(2) NOT NULL, source VARCHAR(20) NOT NULL, release_date DATE DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, INDEX IDX_2DE28DA04ACC9A20 (card_id), INDEX IDX_2DE28DA010FB0D18 (set_id), INDEX IDX_2DE28DA0F3747573 (rarity_id), UNIQUE INDEX UNIQ_2DE28DA04ACC9A2077153098F3747573D4DB71B5 (card_id, code, rarity_id, language), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
@@ -36,6 +38,8 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('CREATE TABLE category_sub_category (category_id INT NOT NULL, sub_category_id INT NOT NULL, INDEX IDX_6634D40A12469DE2 (category_id), INDEX IDX_6634D40AF7BFE87C (sub_category_id), PRIMARY KEY(category_id, sub_category_id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE country (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, alpha2 VARCHAR(2) NOT NULL, alpha3 VARCHAR(3) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE database_ygo (id INT AUTO_INCREMENT NOT NULL, database_version VARCHAR(20) DEFAULT NULL, last_update DATETIME DEFAULT NULL, ygoresources_revision INT DEFAULT NULL, syncing_version VARCHAR(20) DEFAULT NULL, sync_offset INT DEFAULT 0 NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE deck (id INT AUTO_INCREMENT NOT NULL, user_id INT NOT NULL, picture_id INT DEFAULT NULL, uuid BINARY(16) NOT NULL COMMENT \'(DC2Type:uuid)\', name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, description LONGTEXT DEFAULT NULL, is_public TINYINT(1) DEFAULT 0 NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_4FAC3637D17F50A6 (uuid), INDEX IDX_4FAC3637A76ED395 (user_id), INDEX IDX_4FAC3637EE45BDBF (picture_id), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
+        $this->addSql('CREATE TABLE deck_card (id INT AUTO_INCREMENT NOT NULL, deck_id INT NOT NULL, card_id INT NOT NULL, picture_id INT DEFAULT NULL, zone VARCHAR(20) NOT NULL, quantity INT NOT NULL, INDEX IDX_2AF3DCED111948DC (deck_id), INDEX IDX_2AF3DCED4ACC9A20 (card_id), INDEX IDX_2AF3DCEDEE45BDBF (picture_id), UNIQUE INDEX UNIQ_2AF3DCED111948DC4ACC9A20A0EBC007 (deck_id, card_id, zone), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE format (id INT AUTO_INCREMENT NOT NULL, name VARCHAR(255) NOT NULL, slug_name VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_DEBA72DFC6E66724 (slug_name), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE link_arrow (id INT AUTO_INCREMENT NOT NULL, name_en VARCHAR(255) NOT NULL, name_fr VARCHAR(255) DEFAULT NULL, slug_name_en VARCHAR(255) NOT NULL, slug_name_fr VARCHAR(255) DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE INDEX UNIQ_778CB2E076B037F5 (slug_name_en), PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
         $this->addSql('CREATE TABLE maxmind_version (id INT AUTO_INCREMENT NOT NULL, asn DATETIME DEFAULT NULL, country DATETIME DEFAULT NULL, city DATETIME DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(id)) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB');
@@ -59,6 +63,11 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('ALTER TABLE card_link_arrow ADD CONSTRAINT FK_1BFE2FEEFD5E16D6 FOREIGN KEY (link_arrow_id) REFERENCES link_arrow (id) ON DELETE CASCADE');
         $this->addSql('ALTER TABLE card_format ADD CONSTRAINT FK_AC8521AB4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
         $this->addSql('ALTER TABLE card_format ADD CONSTRAINT FK_AC8521ABD629F605 FOREIGN KEY (format_id) REFERENCES format (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_collection ADD CONSTRAINT FK_903FF83CA76ED395 FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_collection ADD CONSTRAINT FK_903FF83CEE45BDBF FOREIGN KEY (picture_id) REFERENCES card_picture (id) ON DELETE SET NULL');
+        $this->addSql('ALTER TABLE card_collection_item ADD CONSTRAINT FK_3B4B167D21339FDC FOREIGN KEY (card_collection_id) REFERENCES card_collection (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE card_collection_item ADD CONSTRAINT FK_3B4B167D4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id)');
+        $this->addSql('ALTER TABLE card_collection_item ADD CONSTRAINT FK_3B4B167DC62133AC FOREIGN KEY (print_id) REFERENCES card_print (id) ON DELETE SET NULL');
         $this->addSql('ALTER TABLE card_import_state ADD CONSTRAINT FK_5EFBD3304ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
         $this->addSql('ALTER TABLE card_picture ADD CONSTRAINT FK_41C1C5FF4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id)');
         $this->addSql('ALTER TABLE card_print ADD CONSTRAINT FK_2DE28DA04ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
@@ -68,6 +77,11 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('ALTER TABLE card_translation ADD CONSTRAINT FK_53BD1AF54ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id) ON DELETE CASCADE');
         $this->addSql('ALTER TABLE category_sub_category ADD CONSTRAINT FK_6634D40A12469DE2 FOREIGN KEY (category_id) REFERENCES category (id) ON DELETE CASCADE');
         $this->addSql('ALTER TABLE category_sub_category ADD CONSTRAINT FK_6634D40AF7BFE87C FOREIGN KEY (sub_category_id) REFERENCES sub_category (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE deck ADD CONSTRAINT FK_4FAC3637A76ED395 FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE deck ADD CONSTRAINT FK_4FAC3637EE45BDBF FOREIGN KEY (picture_id) REFERENCES card_picture (id) ON DELETE SET NULL');
+        $this->addSql('ALTER TABLE deck_card ADD CONSTRAINT FK_2AF3DCED111948DC FOREIGN KEY (deck_id) REFERENCES deck (id) ON DELETE CASCADE');
+        $this->addSql('ALTER TABLE deck_card ADD CONSTRAINT FK_2AF3DCED4ACC9A20 FOREIGN KEY (card_id) REFERENCES card (id)');
+        $this->addSql('ALTER TABLE deck_card ADD CONSTRAINT FK_2AF3DCEDEE45BDBF FOREIGN KEY (picture_id) REFERENCES card_picture (id) ON DELETE SET NULL');
         $this->addSql('ALTER TABLE user_token ADD CONSTRAINT FK_BDF55A63A76ED395 FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE');
         $this->addSql('ALTER TABLE user_tracking ADD CONSTRAINT FK_48F1861CA76ED395 FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE');
     }
@@ -87,6 +101,11 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('ALTER TABLE card_link_arrow DROP FOREIGN KEY FK_1BFE2FEEFD5E16D6');
         $this->addSql('ALTER TABLE card_format DROP FOREIGN KEY FK_AC8521AB4ACC9A20');
         $this->addSql('ALTER TABLE card_format DROP FOREIGN KEY FK_AC8521ABD629F605');
+        $this->addSql('ALTER TABLE card_collection DROP FOREIGN KEY FK_903FF83CA76ED395');
+        $this->addSql('ALTER TABLE card_collection DROP FOREIGN KEY FK_903FF83CEE45BDBF');
+        $this->addSql('ALTER TABLE card_collection_item DROP FOREIGN KEY FK_3B4B167D21339FDC');
+        $this->addSql('ALTER TABLE card_collection_item DROP FOREIGN KEY FK_3B4B167D4ACC9A20');
+        $this->addSql('ALTER TABLE card_collection_item DROP FOREIGN KEY FK_3B4B167DC62133AC');
         $this->addSql('ALTER TABLE card_import_state DROP FOREIGN KEY FK_5EFBD3304ACC9A20');
         $this->addSql('ALTER TABLE card_picture DROP FOREIGN KEY FK_41C1C5FF4ACC9A20');
         $this->addSql('ALTER TABLE card_print DROP FOREIGN KEY FK_2DE28DA04ACC9A20');
@@ -96,6 +115,11 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('ALTER TABLE card_translation DROP FOREIGN KEY FK_53BD1AF54ACC9A20');
         $this->addSql('ALTER TABLE category_sub_category DROP FOREIGN KEY FK_6634D40A12469DE2');
         $this->addSql('ALTER TABLE category_sub_category DROP FOREIGN KEY FK_6634D40AF7BFE87C');
+        $this->addSql('ALTER TABLE deck DROP FOREIGN KEY FK_4FAC3637A76ED395');
+        $this->addSql('ALTER TABLE deck DROP FOREIGN KEY FK_4FAC3637EE45BDBF');
+        $this->addSql('ALTER TABLE deck_card DROP FOREIGN KEY FK_2AF3DCED111948DC');
+        $this->addSql('ALTER TABLE deck_card DROP FOREIGN KEY FK_2AF3DCED4ACC9A20');
+        $this->addSql('ALTER TABLE deck_card DROP FOREIGN KEY FK_2AF3DCEDEE45BDBF');
         $this->addSql('ALTER TABLE user_token DROP FOREIGN KEY FK_BDF55A63A76ED395');
         $this->addSql('ALTER TABLE user_tracking DROP FOREIGN KEY FK_48F1861CA76ED395');
         $this->addSql('DROP TABLE archetype');
@@ -105,6 +129,8 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('DROP TABLE card_link_arrow');
         $this->addSql('DROP TABLE card_format');
         $this->addSql('DROP TABLE card_attribute');
+        $this->addSql('DROP TABLE card_collection');
+        $this->addSql('DROP TABLE card_collection_item');
         $this->addSql('DROP TABLE card_import_state');
         $this->addSql('DROP TABLE card_picture');
         $this->addSql('DROP TABLE card_print');
@@ -114,6 +140,8 @@ final class Version20261130111803 extends AbstractMigration
         $this->addSql('DROP TABLE category_sub_category');
         $this->addSql('DROP TABLE country');
         $this->addSql('DROP TABLE database_ygo');
+        $this->addSql('DROP TABLE deck');
+        $this->addSql('DROP TABLE deck_card');
         $this->addSql('DROP TABLE format');
         $this->addSql('DROP TABLE link_arrow');
         $this->addSql('DROP TABLE maxmind_version');

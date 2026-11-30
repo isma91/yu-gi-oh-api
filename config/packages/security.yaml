@@ -47,6 +47,9 @@ security:
         - { path: ^/card/info/.+, roles: [ ROLE_USER ] }
         - { path: ^/set/info/[0-9]+$, roles: [ ROLE_USER ] }
         - { path: ^/country/all$, roles: [ ROLE_USER ] }
+        - { path: ^/search/, roles: [ ROLE_USER ] }
+        - { path: ^/deck/, roles: [ ROLE_USER ] }
+        - { path: ^/card-collection/, roles: [ ROLE_USER ] }
 
 when@test:
     security:

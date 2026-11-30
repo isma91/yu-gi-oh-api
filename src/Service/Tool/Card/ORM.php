@@ -27,4 +27,18 @@ class ORM extends AbstractORM
     {
         return $this->repository->findInfoByUuid($uuid);
     }
+
+    /**
+     * @return array{cards: Card[], total: int}
+     */
+    public function search(array $filter, array $sorts, int $page, int $limit): array
+    {
+        ["ids" => $ids, "total" => $total] = $this->repository->search($filter, $sorts, $page, $limit);
+        return ["cards" => $this->repository->findSearchResults($ids), "total" => $total];
+    }
+
+    public function findSearchBounds(): array
+    {
+        return $this->repository->findSearchBounds();
+    }
 }

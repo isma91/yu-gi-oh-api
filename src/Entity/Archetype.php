@@ -20,17 +20,17 @@ class Archetype
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(["archetype_list", "card_info"])]
+    #[Groups(["archetype_list", "card_info", "search_card"])]
     private ?int $id = null;
 
     #[OA\Property(description: "Name of the Archetype", type: "string", maxLength: 255, nullable: false)]
     #[ORM\Column(length: 255)]
-    #[Groups(["archetype_list", "card_info"])]
+    #[Groups(["archetype_list", "card_info", "search_card"])]
     private ?string $name = null;
 
     #[OA\Property(description: "Slugify name of the Archetype", type: "string", maxLength: 255, nullable: false)]
     #[ORM\Column(length: 255, unique: true)]
-    #[Groups(["archetype_list", "card_info"])]
+    #[Groups(["archetype_list", "card_info", "search_card"])]
     private ?string $slugName = null;
 
     public function getId(): ?int

@@ -23,7 +23,7 @@ class CardPrint
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(["card_info", "set_info"])]
+    #[Groups(["card_info", "set_info", "card_collection_info"])]
     private ?int $id = null;
 
     #[ORM\ManyToOne(inversedBy: 'prints')]
@@ -33,22 +33,22 @@ class CardPrint
 
     #[ORM\ManyToOne(inversedBy: 'prints')]
     #[ORM\JoinColumn(nullable: true)]
-    #[Groups(["card_info"])]
+    #[Groups(["card_info", "card_collection_info"])]
     private ?Set $set = null;
 
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: true)]
-    #[Groups(["card_info", "set_info"])]
+    #[Groups(["card_info", "set_info", "card_collection_info"])]
     private ?Rarity $rarity = null;
 
     #[OA\Property(description: "Full print code, like LOB-EN001", type: "string", maxLength: 50, nullable: false)]
     #[ORM\Column(length: 50)]
-    #[Groups(["card_info", "set_info"])]
+    #[Groups(["card_info", "set_info", "card_collection_info"])]
     private ?string $code = null;
 
     #[OA\Property(description: "Language of the Print (en, fr)", type: "string", maxLength: 2, nullable: false)]
     #[ORM\Column(length: 2)]
-    #[Groups(["card_info", "set_info"])]
+    #[Groups(["card_info", "set_info", "card_collection_info"])]
     private ?string $language = null;
 
     #[ORM\Column(length: 20)]
@@ -56,7 +56,7 @@ class CardPrint
 
     #[OA\Property(description: "Release date of the Print", type: "string", format: "date-time", nullable: true)]
     #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
-    #[Groups(["card_info", "set_info"])]
+    #[Groups(["card_info", "set_info", "card_collection_info"])]
     private ?DateTimeInterface $releaseDate = null;
 
     public function getId(): ?int
