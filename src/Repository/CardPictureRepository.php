@@ -16,31 +16,11 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class CardPictureRepository extends ServiceEntityRepository
 {
-    public function __construct(
-        ManagerRegistry $registry,
-        private readonly FindAllContainingCardRepository $findAllContainingCardRepository
-    )
+    public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, CardPicture::class);
     }
 
-    /**
-     * @param int $cardId
-     * @return CardPicture[]
-     */
-    public function findAllContainingCard(int $cardId): array
-    {
-        $tableAliasName = 'cp';
-        $qb = $this->createQueryBuilder($tableAliasName);
-        return $this->findAllContainingCardRepository
-            ->findAllContainingCard(
-                $qb,
-                $tableAliasName,
-                $cardId,
-                'c',
-                'card'
-            );
-    }
 
     //    /**
     //     * @return CardPicture[] Returns an array of CardPicture objects
