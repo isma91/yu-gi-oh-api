@@ -79,11 +79,12 @@ class SetRepository extends ServiceEntityRepository
      */
     public function findAllForFilter(): array
     {
-        return $this->createQueryBuilder("s")
+        $sets = $this->createQueryBuilder("s")
             ->select("s.id", "s.name", "s.code", "s.releaseDate")
             ->orderBy("s.slugName", "ASC")
             ->getQuery()
             ->getArrayResult();
+        return array_map(fn(array $set) => [...$set, "releaseDate" => $set["releaseDate"]?->format(DATE_ATOM)], $sets);
     }
 
     //    /**

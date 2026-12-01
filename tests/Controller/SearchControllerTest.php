@@ -33,6 +33,7 @@ class SearchControllerTest extends AbstractWebTestCase
         }
         self::assertSame(["min" => 0, "max" => 3000], $filters["bounds"]["atk"]);
         self::assertContains("fr", $filters["printLanguage"]);
+        self::assertMatchesRegularExpression("/^\\d{4}-\\d{2}-\\d{2}T/", (string)$filters["set"][0]["releaseDate"]);
     }
 
     /**
