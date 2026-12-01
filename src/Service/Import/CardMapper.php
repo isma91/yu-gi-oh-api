@@ -104,8 +104,8 @@ class CardMapper
         if ($en["name"] === NULL || $en["description"] === NULL) {
             $anomalies[] = "english name or text missing";
         }
-        if ($data["isPendulum"] === TRUE && ($en["pendulumDescription"] === NULL || $data["pendulumScale"] === NULL)) {
-            $anomalies[] = "pendulum text or scale missing";
+        if ($data["isPendulum"] === TRUE && $data["pendulumScale"] === NULL) {
+            $anomalies[] = "pendulum scale missing";
         }
         if ($data["category"] !== self::CATEGORY_MONSTER) {
             return $anomalies;

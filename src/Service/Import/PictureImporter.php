@@ -34,31 +34,31 @@ class PictureImporter
     }
 
     /**
-     * Only the missing files are downloaded, a failure leaves the field NULL to retry on the next import
-     * @return string[] errors
+     * Only the files missing on disk are downloaded, a failure leaves the field NULL to retry later
+     * @return array{failed: string[], notFound: string[]} errors, a file not found is usually published later by YGOPRODeck
      */
     public function download(CardPicture $cardPicture): array
     {
-        $errors = [];
+        $errors = ["failed" => [], "notFound" => []];
         $dir = $this->uploadDir . "/" . $cardPicture->getUuid()->toRfc4122();
         foreach (self::FILE_NAMES as $field => $fileName) {
-            $current = $cardPicture->{"get" . ucfirst($field)}();
-            if ($current !== NULL && $this->filesystem->exists($dir . "/" . $current) === TRUE) {
+            $fullName = $fileName . ".jpg";
+            if (is_file($dir . "/" . $fullName) === TRUE && filesize($dir . "/" . $fullName) > 0) {
+                $cardPicture->{"set" . ucfirst($field)}($fullName);
                 continue;
             }
-            $fullName = $fileName . ".jpg";
             $url = sprintf(self::URLS[$field], $cardPicture->getIdYGO());
             try {
                 $this->filesystem->mkdir($dir);
                 $isFound = $this->httpClient->download($url, $dir . "/" . $fullName);
                 usleep(self::DELAY_BETWEEN_DOWNLOAD_IN_MICROSECOND);
+                $cardPicture->{"set" . ucfirst($field)}($isFound === TRUE ? $fullName : NULL);
                 if ($isFound === FALSE) {
-                    throw new RuntimeException("not found " . $url);
+                    $errors["notFound"][] = sprintf("picture %d %s: not found %s", $cardPicture->getIdYGO(), $field, $url);
                 }
-                $cardPicture->{"set" . ucfirst($field)}($fullName);
             } catch (RuntimeException $e) {
                 $cardPicture->{"set" . ucfirst($field)}(NULL);
-                $errors[] = sprintf("picture %d %s: %s", $cardPicture->getIdYGO(), $field, $e->getMessage());
+                $errors["failed"][] = sprintf("picture %d %s: %s", $cardPicture->getIdYGO(), $field, $e->getMessage());
             }
         }
         return $errors;

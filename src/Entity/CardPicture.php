@@ -17,6 +17,7 @@ use OpenApi\Attributes as OA;
 class CardPicture
 {
     private const CARD_PICTURE_ROUTE_BASE = "card-picture";
+    private const UUID_NAMESPACE = "8aeaeed7-7cb0-43ce-a980-91688d3a2bf0";
     use TimestampableEntity;
 
     #[OA\Property(description: "Internal unique identifier of the CardPicture", type: "integer", nullable: false)]
@@ -26,6 +27,9 @@ class CardPicture
     #[Groups(["search_card", "card_info"])]
     private ?int $id = null;
 
+    /**
+     * Derived from idYGO so a picture always gets the same folder, even after the cards are reimported
+     */
     #[OA\Property(description: "Public unique identifier of the CardPicture, also its storage folder", type: "string", nullable: false)]
     #[ORM\Column(type: 'uuid', unique: true)]
     private ?Uuid $uuid = null;
@@ -49,11 +53,6 @@ class CardPicture
     #[OA\Property(description: "Unique identifier from remote api", type: "integer", nullable: false)]
     #[ORM\Column(unique: true)]
     private ?int $idYGO = null;
-
-    public function __construct()
-    {
-        $this->uuid = Uuid::v7();
-    }
 
     public function getId(): ?int
     {
@@ -150,6 +149,7 @@ class CardPicture
     public function setIdYGO(int $idYGO): static
     {
         $this->idYGO = $idYGO;
+        $this->uuid = Uuid::v5(Uuid::fromString(self::UUID_NAMESPACE), (string)$idYGO);
 
         return $this;
     }

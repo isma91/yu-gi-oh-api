@@ -6,6 +6,7 @@ use App\Entity\Card;
 use App\Entity\CardImportState;
 use App\Entity\CardPicture;
 use DateTime;
+use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -89,15 +90,23 @@ class CardImportStateRepository extends ServiceEntityRepository
 
     /**
      * Cards with a technical failure or not synced with YGOResources yet, oldest first
+     * @param string[] $delayedFailures failures only retried when the last attempt is older than $delayedBefore
      * @return array<array{cardId: int, ygoprodeckId: int}>
      */
-    public function findPending(int $limit): array
+    public function findPending(int $limit, array $delayedFailures, DateTimeInterface $delayedBefore): array
     {
         return $this->getEntityManager()->createQuery(
             "SELECT IDENTITY(s.card) AS cardId, c.ygoprodeckId FROM " . CardImportState::class . " s JOIN s.card c
-            WHERE c.removedAt IS NULL AND (s.failures != '[]' OR (c.konamiId IS NOT NULL AND s.ygoresourcesSyncedAt IS NULL))
+            WHERE c.removedAt IS NULL AND (
+                (s.failures != '[]' AND (s.failures NOT IN (:delayedFailures) OR s.updatedAt < :delayedBefore))
+                OR (c.konamiId IS NOT NULL AND s.ygoresourcesSyncedAt IS NULL)
+            )
             ORDER BY s.updatedAt ASC"
-        )->setMaxResults($limit)->getArrayResult();
+        )
+            ->setParameter("delayedFailures", array_map(fn($failure) => json_encode([$failure]), $delayedFailures))
+            ->setParameter("delayedBefore", $delayedBefore)
+            ->setMaxResults($limit)
+            ->getArrayResult();
     }
 
     /**
