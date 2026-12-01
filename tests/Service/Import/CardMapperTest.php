@@ -100,7 +100,9 @@ class CardMapperTest extends TestCase
     {
         $pendulum = $this->map(15308295);
         $pendulum["texts"]["en"]["pendulumDescription"] = NULL;
-        $this->assertSame(["pendulum text or scale missing"], $this->mapper->getAnomalies($pendulum));
+        $this->assertSame([], $this->mapper->getAnomalies($pendulum), "a pendulum can have no pendulum effect");
+        $pendulum["pendulumScale"] = NULL;
+        $this->assertSame(["pendulum scale missing"], $this->mapper->getAnomalies($pendulum));
         $xyz = [...$this->map(89631139), "subCategory" => "Xyz", "level" => NULL, "rank" => NULL];
         $this->assertSame(["rank missing"], $this->mapper->getAnomalies($xyz));
         $link = [...$this->map(1861629), "linkArrows" => []];

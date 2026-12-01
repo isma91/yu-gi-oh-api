@@ -10,13 +10,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CardPictureControllerTest extends AbstractWebTestCase
 {
-    private ?string $pictureDir = NULL;
-
     protected function tearDown(): void
     {
-        if ($this->pictureDir !== NULL) {
-            (new Filesystem())->remove($this->pictureDir);
-        }
+        (new Filesystem())->remove(static::getContainer()->getParameter("CARD_UPLOAD_DIR"));
         parent::tearDown();
     }
 
@@ -34,8 +30,10 @@ class CardPictureControllerTest extends AbstractWebTestCase
     public function testDisplay(): void
     {
         $uuid = $this->findFixtureCard()->getPictures()->first()->getUuid()->toRfc4122();
-        $this->pictureDir = static::getContainer()->getParameter("CARD_UPLOAD_DIR") . "/" . $uuid;
-        (new Filesystem())->dumpFile($this->pictureDir . "/picture_small.jpg", "small");
+        $uploadDir = static::getContainer()->getParameter("CARD_UPLOAD_DIR");
+        $filesystem = new Filesystem();
+        $filesystem->copy(static::getContainer()->getParameter("UPLOAD_DIR") . "/card/default.png", $uploadDir . "/default.png");
+        $filesystem->dumpFile($uploadDir . "/" . $uuid . "/picture_small.jpg", "small");
 
         $file = $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, "/card-picture/display/" . $uuid . "/picture_small.jpg");
         self::assertInstanceOf(File::class, $file);
