@@ -40,7 +40,7 @@ class DeckControllerTest extends AbstractWebTestCase
         $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_POST, "/deck/edit/" . $deck["uuid"], ["name" => "x"], $other);
 
         $edited = $this->assertStatus(Response::HTTP_OK, self::REQUEST_POST, "/deck/edit/" . $deck["uuid"], [
-            "name" => "Dragons v2", "isPublic" => "true",
+            "name" => "Dragons v2", "isPublic" => "true", "picture" => $blueEyes->getPictures()->first()->getUuid()->toRfc4122(),
             "cards" => [["card" => $pot->getUuid()->toRfc4122(), "zone" => "extra-deck", "quantity" => 16]],
         ], $owner)["data"]["deck"];
         self::assertTrue($edited["isPublic"]);
@@ -49,6 +49,7 @@ class DeckControllerTest extends AbstractWebTestCase
         $list = $this->assertStatus(Response::HTTP_OK, self::REQUEST_POST, "/search/deck-current-user", ["text" => "dragons v2"], $owner)["data"];
         self::assertSame(1, $list["total"]);
         self::assertSame(16, $list["decks"][0]["nbCard"]);
+        self::assertSame($blueEyes->getPictures()->first()->getUuid()->toRfc4122(), $list["decks"][0]["picture"]["uuid"]);
 
         $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_DELETE, "/deck/delete/" . $deck["uuid"], [], $other);
         $this->assertStatus(Response::HTTP_OK, self::REQUEST_DELETE, "/deck/delete/" . $deck["uuid"], [], $owner);

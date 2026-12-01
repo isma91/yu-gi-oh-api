@@ -40,6 +40,7 @@ class CardControllerTest extends AbstractWebTestCase
         self::assertSame(3000, $card["atk"]);
         self::assertSame(["TCG", "OCG"], array_column($card["formats"], "name"));
         self::assertContains("LOB-001", array_column($card["prints"], "code"));
+        self::assertStringContainsString($card["pictures"][0]["uuid"], (string)$card["pictures"][0]["pictureUrl"]);
     }
 
     /**

@@ -23,7 +23,7 @@ class CardPictureController extends CustomAbstractController
         description: "Uuid of the CardPicture",
         in: "path",
         required: true,
-        schema: new OA\Schema(type: "string", format: Requirement::UUID_V7)
+        schema: new OA\Schema(type: "string", format: Requirement::UUID_V5)
     )]
     #[OA\Parameter(
         name: "name",
@@ -35,7 +35,7 @@ class CardPictureController extends CustomAbstractController
         '/display/{uuid}/{name}',
         name: '_display_card_picture_file',
         requirements: [
-            'uuid' => Requirement::UUID_V7,
+            'uuid' => Requirement::UUID_V5,
             'name' => Requirement::CATCH_ALL
         ],
         methods: ["GET"])

@@ -32,6 +32,7 @@ class CardPicture
      */
     #[OA\Property(description: "Public unique identifier of the CardPicture, also its storage folder", type: "string", nullable: false)]
     #[ORM\Column(type: 'uuid', unique: true)]
+    #[Groups(["search_card", "card_info", "deck_list", "card_collection_list"])]
     private ?Uuid $uuid = null;
 
     #[OA\Property(description: "file name of the classic picture", type: "string", nullable: true)]
@@ -111,7 +112,7 @@ class CardPicture
     }
 
     #[OA\Property(description: "get url for the artwork", type: "string", nullable: true)]
-    #[Groups(["card_info", "search_card"])]
+    #[Groups(["card_info", "search_card", "deck_list", "card_collection_list"])]
     public function getArtworkUrl(): ?string
     {
         return $this->_getUrl($this->artwork);
