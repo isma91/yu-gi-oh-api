@@ -3,12 +3,8 @@
 namespace App\Controller;
 
 use App\Controller\Abstract\CustomAbstractController;
-use App\Entity\Card as CardEntity;
 use App\Service\CardPicture as CardPictureService;
-use App\Entity\CardPicture as CardPictureEntity;
-use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Requirement\Requirement;
 use OpenApi\Attributes as OA;
@@ -24,17 +20,10 @@ class CardPictureController extends CustomAbstractController
     )]
     #[OA\Parameter(
         name: "uuid",
-        description: "Uuid of the Card",
+        description: "Uuid of the CardPicture",
         in: "path",
         required: true,
-        schema: new OA\Schema(type: "string", format: Requirement::UUID_V7)
-    )]
-    #[OA\Parameter(
-        name: "idYGO",
-        description: "Unique identifier of the CardPicture",
-        in: "path",
-        required: true,
-        schema: new OA\Schema(type: "integer")
+        schema: new OA\Schema(type: "string", format: Requirement::UUID_V5)
     )]
     #[OA\Parameter(
         name: "name",
@@ -43,25 +32,16 @@ class CardPictureController extends CustomAbstractController
         required: true
     )]
     #[Route(
-        '/display/{uuid}/{idYGO}/{name}',
+        '/display/{uuid}/{name}',
         name: '_display_card_picture_file',
         requirements: [
-            'uuid' => Requirement::UUID_V7,
-            'idYGO' => Requirement::DIGITS,
+            'uuid' => Requirement::UUID_V5,
             'name' => Requirement::CATCH_ALL
         ],
         methods: ["GET"])
     ]
-    public function displayCardPicture(
-        #[MapEntity(mapping: ["uuid" => "uuid"])]
-        CardEntity $cardEntity,
-        #[MapEntity(mapping: ["idYGO" => "idYGO"])]
-        CardPictureEntity $cardPictureEntity,
-        string $name,
-        Request $request,
-        CardPictureService $cardPictureService
-    ): BinaryFileResponse
+    public function displayCardPicture(string $uuid, string $name, CardPictureService $cardPictureService): BinaryFileResponse
     {
-        return new BinaryFileResponse($cardPictureService->getPicture($cardEntity, $cardPictureEntity, $name));
+        return new BinaryFileResponse($cardPictureService->getPicture($uuid, $name));
     }
 }

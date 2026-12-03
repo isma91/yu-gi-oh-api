@@ -33,3 +33,9 @@
 /phpunit.xml
 .phpunit.result.cache
 ###< phpunit/phpunit ###
+
+###> Production database dump, contains personal data ###
+/yu-gi-oh-api.sql
+###< Production database dump ###
+
+/CLAUDE.md

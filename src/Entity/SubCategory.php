@@ -25,41 +25,75 @@ class SubCategory
     #[Groups(["search_card", "category_list", "card_info"])]
     private ?int $id = null;
 
-    #[OA\Property(description: "Name of the SubCategory", type: "string", maxLength: 255, nullable: false)]
+    #[OA\Property(description: "English name of the SubCategory", type: "string", maxLength: 255, nullable: false)]
     #[ORM\Column(length: 255)]
     #[Groups(["search_card", "category_list", "card_info"])]
-    private ?string $name = null;
+    private ?string $nameEn = null;
 
-    #[OA\Property(description: "Slugify name of the SubCategory", type: "string", maxLength: 255, nullable: false)]
-    #[ORM\Column(length: 255)]
+    #[OA\Property(description: "French name of the SubCategory", type: "string", maxLength: 255, nullable: true)]
+    #[ORM\Column(length: 255, nullable: true)]
     #[Groups(["search_card", "category_list", "card_info"])]
-    private ?string $slugName = null;
+    private ?string $nameFr = null;
+
+    #[OA\Property(description: "Slugify english name of the SubCategory", type: "string", maxLength: 255, nullable: false)]
+    #[ORM\Column(length: 255, unique: true)]
+    #[Groups(["search_card", "category_list", "card_info"])]
+    private ?string $slugNameEn = null;
+
+    #[OA\Property(description: "Slugify french name of the SubCategory", type: "string", maxLength: 255, nullable: true)]
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(["search_card", "category_list", "card_info"])]
+    private ?string $slugNameFr = null;
 
     public function getId(): ?int
     {
         return $this->id;
     }
 
-    public function getName(): ?string
+    public function getNameEn(): ?string
     {
-        return $this->name;
+        return $this->nameEn;
     }
 
-    public function setName(string $name): static
+    public function setNameEn(string $nameEn): static
     {
-        $this->name = $name;
+        $this->nameEn = $nameEn;
 
         return $this;
     }
 
-    public function getSlugName(): ?string
+    public function getNameFr(): ?string
     {
-        return $this->slugName;
+        return $this->nameFr;
     }
 
-    public function setSlugName(string $slugName): static
+    public function setNameFr(?string $nameFr): static
     {
-        $this->slugName = $slugName;
+        $this->nameFr = $nameFr;
+
+        return $this;
+    }
+
+    public function getSlugNameEn(): ?string
+    {
+        return $this->slugNameEn;
+    }
+
+    public function setSlugNameEn(string $slugNameEn): static
+    {
+        $this->slugNameEn = $slugNameEn;
+
+        return $this;
+    }
+
+    public function getSlugNameFr(): ?string
+    {
+        return $this->slugNameFr;
+    }
+
+    public function setSlugNameFr(?string $slugNameFr): static
+    {
+        $this->slugNameFr = $slugNameFr;
 
         return $this;
     }

@@ -47,25 +47,7 @@ class Card
                 $response["error"] = "No user found.";
                 return $response;
             }
-            $isAdmin = $this->customGenericService->checkIfUserIsAdmin($user);
-            $cardSerialize = $this->customGenericService->getInfoSerialize([$card], ["card_info"])[0];
-            $decksSerialize = $this->customGenericService->getInfoSerialize($card->getDecks()->toArray(), ["card_info"]);
-            $deckList = [];
-            foreach ($decksSerialize as $deckInfo) {
-                [
-                    "isPublic" => $isPublic,
-                    "user" => $deckUser
-                ] = $deckInfo;
-                if (empty($deckUser) === TRUE) {
-                    continue;
-                }
-                if ($isAdmin === FALSE && $isPublic === FALSE && $deckUser["username"] !== $user->getUsername()) {
-                    continue;
-                }
-                $deckList[] = $deckInfo;
-            }
-            $cardSerialize["decks"] = $deckList;
-            $response["card"] = $cardSerialize;
+            $response["card"] = $this->customGenericService->getInfoSerialize([$card], ["card_info"])[0];
             $this->customGenericService->addInfoLogFromDebugBacktrace();
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
@@ -89,14 +71,7 @@ class Card
             "card" => NULL,
         ];
         try {
-            $card = NULL;
-            $count = 0;
-            $countMax = 50;
-            //try to find a Card or after $countMax attempt
-            while ($card === NULL && $count <= $countMax) {
-                $card = $this->cardORMService->findRandom();
-                $count++;
-            }
+            $card = $this->cardORMService->findRandom();
             if ($card !== NULL) {
                 $response["card"] = $this->customGenericService->getInfoSerialize([$card], ["card_random_info"])[0];
             }

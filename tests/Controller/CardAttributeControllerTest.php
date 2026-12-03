@@ -8,29 +8,20 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CardAttributeControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/card-attribute";
-
     /**
      * @throws JsonException
      */
-    public function testCardAttributeBase(): void
+    public function testBaseRouteNotFound(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/card-attribute");
     }
 
     /**
      * @throws JsonException
      */
-    public function testCardAttributeGetAllWithoutAuth(): void
+    public function testGetAll(): void
     {
-        static::expectRouteUnauthorized($this->baseUrl . "/all");
-    }
-
-    /**
-     * @throws JsonException
-     */
-    public function testCardAttributeGetAllWithAuth(): void
-    {
-        static::getAllProtected($this->baseUrl . "/all", "cardAttribute");
+        $items = $this->assertProtectedList("/card-attribute/all", "cardAttribute");
+        self::assertContains("Lumière", array_column($items, "nameFr"));
     }
 }

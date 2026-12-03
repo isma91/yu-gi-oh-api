@@ -3,68 +3,56 @@
 namespace App\Entity;
 
 use App\Repository\UserTokenRepository;
-use Doctrine\Common\Collections\ArrayCollection;
-use Doctrine\Common\Collections\Collection;
+use DateTimeInterface;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
-use Gedmo\Mapping\Annotation as Gedmo;
-use Gedmo\SoftDeleteable\Traits\SoftDeleteableEntity;
 use Gedmo\Timestampable\Traits\TimestampableEntity;
 use Symfony\Component\Serializer\Annotation\Groups;
 use Symfony\Component\Uid\Uuid;
 
+/**
+ * One access JWT and its one-shot refresh token, replaced by a new row on each refresh.
+ * The JWT is valid only while its row exists, so deleting the row revokes it.
+ */
 #[ORM\Entity(repositoryClass: UserTokenRepository::class)]
-#[Gedmo\SoftDeleteable(fieldName: "deletedAt", hardDelete: true)]
 class UserToken
 {
     use TimestampableEntity;
-    use SoftDeleteableEntity;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
     #[Groups(["user_admin_info", "user_token_info"])]
     private ?int $id = null;
 
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["user_admin_info"])]
-    private ?string $token = null;
-
     #[ORM\ManyToOne(inversedBy: 'userTokens')]
-    #[ORM\JoinColumn(nullable: false)]
+    #[ORM\JoinColumn(nullable: false, onDelete: "CASCADE")]
     private ?User $user = null;
+
+    /**
+     * Same value for every token of a login, to follow a device across refreshes
+     */
+    #[ORM\Column(type: 'uuid')]
+    #[Groups(["user_admin_info", "user_token_info"])]
+    private ?Uuid $sessionUuid = null;
+
+    #[ORM\Column(length: 64, unique: true)]
+    private ?string $jti = null;
+
+    #[ORM\Column(length: 64, unique: true)]
+    private ?string $refreshTokenHash = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     #[Groups(["user_admin_info", "user_token_info"])]
-    private ?\DateTimeInterface $expiratedAt = null;
+    private ?DateTimeInterface $accessExpiresAt = null;
 
-    #[ORM\OneToMany(mappedBy: 'userToken', targetEntity: UserTracking::class)]
-    #[Groups(["user_admin_info"])]
-    private Collection $userTrackings;
-
-    #[ORM\Column]
+    #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     #[Groups(["user_admin_info", "user_token_info"])]
-    private ?int $nbUsage = 0;
-
-    public function __construct()
-    {
-        $this->userTrackings = new ArrayCollection();
-    }
+    private ?DateTimeInterface $refreshExpiresAt = null;
 
     public function getId(): ?int
     {
         return $this->id;
-    }
-
-    public function getToken(): ?string
-    {
-        return $this->token;
-    }
-
-    public function setToken(string $token): static
-    {
-        $this->token = $token;
-
-        return $this;
     }
 
     public function getUser(): ?User
@@ -79,14 +67,62 @@ class UserToken
         return $this;
     }
 
-    public function getExpiratedAt(): ?\DateTimeInterface
+    public function getSessionUuid(): ?Uuid
     {
-        return $this->expiratedAt;
+        return $this->sessionUuid;
     }
 
-    public function setExpiratedAt(\DateTimeInterface $expiratedAt): static
+    public function setSessionUuid(Uuid $sessionUuid): static
     {
-        $this->expiratedAt = $expiratedAt;
+        $this->sessionUuid = $sessionUuid;
+
+        return $this;
+    }
+
+    public function getJti(): ?string
+    {
+        return $this->jti;
+    }
+
+    public function setJti(string $jti): static
+    {
+        $this->jti = $jti;
+
+        return $this;
+    }
+
+    public function getRefreshTokenHash(): ?string
+    {
+        return $this->refreshTokenHash;
+    }
+
+    public function setRefreshTokenHash(string $refreshTokenHash): static
+    {
+        $this->refreshTokenHash = $refreshTokenHash;
+
+        return $this;
+    }
+
+    public function getAccessExpiresAt(): ?DateTimeInterface
+    {
+        return $this->accessExpiresAt;
+    }
+
+    public function setAccessExpiresAt(DateTimeInterface $accessExpiresAt): static
+    {
+        $this->accessExpiresAt = $accessExpiresAt;
+
+        return $this;
+    }
+
+    public function getRefreshExpiresAt(): ?DateTimeInterface
+    {
+        return $this->refreshExpiresAt;
+    }
+
+    public function setRefreshExpiresAt(DateTimeInterface $refreshExpiresAt): static
+    {
+        $this->refreshExpiresAt = $refreshExpiresAt;
 
         return $this;
     }
@@ -95,65 +131,5 @@ class UserToken
     public function getCreatedAt(): ?\DateTime
     {
         return $this->createdAt;
-    }
-
-    #[Groups(["user_admin_info"])]
-    public function getUpdatedAt(): ?\DateTime
-    {
-        return $this->updatedAt;
-    }
-
-    #[Groups(["user_admin_info"])]
-    public function getDeletedAt(): ?\DateTime
-    {
-        return $this->deletedAt;
-    }
-
-    /**
-     * @return Collection<int, UserTracking>
-     */
-    public function getUserTrackings(): Collection
-    {
-        return $this->userTrackings;
-    }
-
-    public function addUserTracking(UserTracking $userTracking): static
-    {
-        if (!$this->userTrackings->contains($userTracking)) {
-            $this->userTrackings->add($userTracking);
-            $userTracking->setUserToken($this);
-        }
-
-        return $this;
-    }
-
-    public function removeUserTracking(UserTracking $userTracking): static
-    {
-        if ($this->userTrackings->removeElement($userTracking)) {
-            // set the owning side to null (unless already changed)
-            if ($userTracking->getUserToken() === $this) {
-                $userTracking->setUserToken(null);
-            }
-        }
-
-        return $this;
-    }
-
-    public function getNbUsage(): ?int
-    {
-        return $this->nbUsage;
-    }
-
-    public function setNbUsage(int $nbUsage): static
-    {
-        $this->nbUsage = $nbUsage;
-
-        return $this;
-    }
-
-    public function incrementNbUsage(): static
-    {
-        $this->nbUsage++;
-        return $this;
     }
 }

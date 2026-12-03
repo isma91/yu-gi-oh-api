@@ -18,4 +18,9 @@ class ORM extends AbstractORM
         $this->ORMSlugName = new ORMSlugName($repository, $slugger);
         parent::__construct($em, $repository);
     }
+
+    public function findAll(): array
+    {
+        return $this->repository->findAllWithSubCategories();
+    }
 }

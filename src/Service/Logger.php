@@ -2,88 +2,61 @@
 
 namespace App\Service;
 
-use Exception;
+use ReflectionFunction;
+use ReflectionMethod;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
-use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use App\Service\VarDump as VarDumpService;
 use App\Service\Telegram as TelegramService;
-use Symfony\Component\HttpFoundation\File\UploadedFile;
-use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
 final class Logger
 {
-    private int $limitLogFileInMo = 10;
     public const ERROR = "error";
     public const WARNING = "warning";
     public const INFO = "info";
     public const EMAIL = "info_email";
     public const DEBUG = "debug";
+    private const LEVELS = [self::ERROR, self::WARNING, self::INFO, self::EMAIL, self::DEBUG];
+    private const TELEGRAM_LEVELS = [self::ERROR, self::WARNING];
+    private const TRACE_BYPASS_EXCEPTIONS = [NotFoundHttpException::class, MethodNotAllowedHttpException::class];
+    private const LIMIT_LOG_FILE_IN_MO = 10;
+
     private ?Throwable $exception = NULL;
     private string $level = self::ERROR;
-    private string $message = "";
     private bool $isCron = FALSE;
-    private ?string $filePath = NULL;
-    private ParameterBagInterface $param;
-    private Filesystem $filesystem;
-    private VarDumpService $varDumpService;
-    private ?TelegramService $telegramService = NULL;
-    private bool $isSendToTelegram = FALSE;
+    private bool $isSendToTelegram;
+    private string $projectDir;
 
     public function __construct(
-        ParameterBagInterface $param,
-        Filesystem $filesystem,
-        VarDumpService $varDumpService,
-        TelegramService $telegramService
+        private readonly ParameterBagInterface $param,
+        private readonly Filesystem $filesystem,
+        private readonly VarDumpService $varDumpService,
+        private readonly TelegramService $telegramService,
+        private readonly RequestStack $requestStack
     )
     {
-        $this->param = $param;
-        $this->filesystem = $filesystem;
-        $this->varDumpService = $varDumpService;
-        $isSendToTelegram = $param->get('SEND_LOG_TO_TELEGRAM');
-        if ($isSendToTelegram !== NULL) {
-            $isSendToTelegram = strtoupper($isSendToTelegram);
-            $this->isSendToTelegram = $isSendToTelegram === "TRUE";
-            $this->telegramService = $telegramService;
-        }
+        $this->isSendToTelegram = strtoupper((string)$param->get("SEND_LOG_TO_TELEGRAM")) === "TRUE";
+        $this->projectDir = rtrim((string)$param->get("kernel.project_dir"), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
     }
 
-    /**
-     * @param Throwable|null $exception
-     * @return $this
-     */
     public function setException(?Throwable $exception = NULL): Logger
     {
         $this->exception = $exception;
         return $this;
     }
 
-    /**
-     * @param string $level
-     * @return $this
-     */
     public function setLevel(string $level): Logger
     {
-        $levelArray = [
-            self::ERROR,
-            self::WARNING,
-            self::DEBUG,
-            self::INFO,
-            self::EMAIL,
-        ];
-        if (in_array($level, $levelArray, TRUE) === TRUE) {
+        if (in_array($level, self::LEVELS, TRUE) === TRUE) {
             $this->level = $level;
         }
         return $this;
     }
 
-    /**
-     * @param bool $isCron
-     * @return Logger
-     */
     public function setIsCron(bool $isCron): Logger
     {
         $this->isCron = $isCron;
@@ -91,255 +64,203 @@ final class Logger
     }
 
     /**
-     * Create an empty file with DATE_IS_CRON_LEVEL.txt as name
-     * if the file does not exist
-     * @return bool TRUE when there is no error, FALSE when we catch an Exception
-     */
-    public function createFileIfNotExist(): bool
-    {
-        try {
-            $logDir = $this->param->get("LOG_DIR");
-            $fileName = date("Y-m-d");
-            if ($this->isCron === TRUE) {
-                $fileName .= "_cron";
-            }
-            $fileName .= sprintf("_%s.txt", $this->level);
-            $filePath = $logDir . DIRECTORY_SEPARATOR . $fileName;
-            $this->filePath = $filePath;
-            if ($this->filesystem->exists($filePath) === FALSE) {
-                $this->filesystem->dumpFile($filePath, "");
-            }
-        } catch (IOException|Exception $IOException) {
-            return FALSE;
-        }
-        return TRUE;
-    }
-
-    /**
-     * Parse the Exception to have all information to add in log file
-     * @return string
-     */
-    public function parseException():string
-    {
-        $exception = $this->exception;
-        if ($exception === NULL) {
-            return "";
-        }
-        $message = $exception->getMessage();
-        $code = $exception->getCode();
-        $class = get_class($exception);
-        $message = sprintf(" - ExceptionType: %s\n   Message: %s\n   Code: %d\n\n", $class, $message, $code);
-        $classByPassTrace = [NotFoundHttpException::class, MethodNotAllowedHttpException::class];
-        //Just need the message for CRON Exception and some Route Exception
-        if ($this->isCron === TRUE || in_array($class, $classByPassTrace, TRUE) === TRUE) {
-            return $message;
-        }
-        $exceptionTrace = $exception->getTrace();
-        $countBacktrace = count($exceptionTrace);
-        //Symfony create a lot of trace so, we skip the basic one who don't have information we need
-        if ($countBacktrace > 6) {
-            array_splice($exceptionTrace, -3);
-        }
-        //Reverse to have the top Exception first then we go deeper
-        $exceptionTrace = array_reverse($exceptionTrace);
-        $message .= $this->parseTraceArray($exceptionTrace);
-        return $message;
-    }
-
-    /**
-     * @param bool $isFromInfo We can use log for info purpose so, we skip less
-     * @return string
-     */
-    public function parseDebugBacktrace(bool $isFromInfo = FALSE): string
-    {
-        $backtrace = debug_backtrace(0);
-        $countBacktrace = count($backtrace);
-        //Symfony create a lot of Trace so, we skip some of them
-        if ($countBacktrace >= 6) {
-            //Remove less when it's just an info log
-            $length = $isFromInfo === FALSE ? 3 : 1;
-            array_splice($backtrace, 0, $length);
-            array_splice($backtrace, -3);
-        }
-        return $this->parseTraceArray($backtrace);
-    }
-
-    /**
-     * Use it when we only need to get Exception and no message,
-     * like when we catch Exception for some specific function
-     * @return void
+     * Log the Exception with its trace, or the current trace when there is no Exception
      */
     public function addErrorExceptionOrTrace(): void
     {
         $this->addLog(NULL, TRUE);
     }
 
-    /**
-     * @param string|null $message
-     * @param bool $addBacktrace
-     * @return void
-     */
     public function addLog(?string $message = NULL, bool $addBacktrace = FALSE): void
     {
-        $this->message = $this->addDateTimeToMessage("BEGIN LOG\n");
-        if ($this->createFileIfNotExist() === TRUE) {
-            if (empty($message) === FALSE) {
-                $this->message .= sprintf("%s\n", $message);
-            }
-            if ($this->exception !== NULL) {
-                $this->message .= $this->parseException();
-            }
-            if ($addBacktrace === TRUE) {
-                $this->message .= $this->parseDebugBacktrace();
-            }
-            $this->message .= $this->addDateTimeToMessage("END LOG\n");
-            $this->writeLog();
+        $lines = [$this->formatHeader()];
+        if (empty($message) === FALSE) {
+            $lines[] = "Message: " . $message;
         }
+        $lines = [...$lines, ...$this->formatRequest()];
+        if ($this->exception !== NULL) {
+            $lines = [...$lines, ...$this->formatException($this->exception)];
+        } elseif ($addBacktrace === TRUE) {
+            $lines = [...$lines, ...$this->formatTrace(debug_backtrace())];
+        }
+        $this->write($lines);
     }
 
     /**
-     * @param string $message
-     * @return string
+     * Info log of the current call, used to keep track of every request sent to the API
      */
-    public function addDateTimeToMessage(string $message): string
+    public function writeInfoFromDebugBacktrace(): void
     {
-        return "[" .date("Y-m-d H:i:s") . "]: " . $message;
+        $this->write([$this->formatHeader(), ...$this->formatRequest(), ...$this->formatTrace(debug_backtrace())]);
     }
 
-    /**
-     * Parse the Backtrace to display properly in the log file
-     * @param array $traceArray
-     * @return string
-     */
-    public function parseTraceArray(array $traceArray): string
+    private function write(array $lines): void
     {
-        $message = "";
-        foreach ($traceArray as $trace) {
-            [
-                "line" => $line,
-                "function" => $function,
-            ] = $trace;
-            $type = "";
-            $class = "none";
-            if (isset($trace["class"]) === true) {
-                $class = $trace["class"];
-            }
-            if (isset($trace["type"]) === TRUE) {
-                $type = $trace["type"];
-            }
-            $message .= sprintf(" - Class|Type|Function: %s%s%s\n   Line: %d\n", $class, $type, $function, $line);
-            $argMessage = "";
-            if (isset($trace["args"]) === TRUE) {
-                $args = $trace["args"];
-            } else {
-                $args = [];
-            }
-            if (empty($args) === FALSE) {
-                foreach ($args as $arg) {
-                    $argMessage .= $this->varDumpService->varDump($arg);
-                }
-            }
-            if ($argMessage !== "") {
-                $message .= sprintf("Args: \n%s\n", $argMessage);
+        $message = implode("\n", $lines) . "\n\n";
+        if ($this->isSendToTelegram === TRUE && $this->sendToTelegram($message) === FALSE) {
+            $message = rtrim($message) . "\n(Telegram send failed)\n\n";
+        }
+        $filePath = $this->getFilePath();
+        if ($this->createFileIfNotExist($filePath) === TRUE && filesize($filePath) / 1000000 < self::LIMIT_LOG_FILE_IN_MO) {
+            if (file_put_contents($filePath, $message, FILE_APPEND | LOCK_EX) === FALSE && $this->isSendToTelegram === TRUE) {
+                $this->telegramService->sendMessage("[yu-gi-oh-api] CAN'T WRITE LOG FILE " . $filePath . "\n" . $message);
             }
         }
-        return $message;
+        $this->reset();
     }
 
     /**
-     * Write the message at the beginning of the File
-     * It's like an append to the beginning of file without replace the existing content.
-     * Create a temp file with the new message to add,
-     * then we get the context of the current log file to append in the temp file.
-     * After that we can remove the current log file and move the temp file as the new current log file.
-     * At the same time we send to Telegram the Log message if we enable in the .env
-     * @return void
+     * Only error and warning in production
      */
-    public function writeLog(): void
+    private function sendToTelegram(string $message): bool
+    {
+        if (in_array($this->level, self::TELEGRAM_LEVELS, TRUE) === FALSE || $this->param->get("APP_ENV") !== "prod") {
+            return TRUE;
+        }
+        return $this->telegramService->sendMessage("[yu-gi-oh-api] " . $message);
+    }
+
+    /**
+     * The service is shared, without reset the level or exception would leak into the next log
+     */
+    private function reset(): void
+    {
+        $this->exception = NULL;
+        $this->level = self::ERROR;
+        $this->isCron = FALSE;
+    }
+
+    private function getFilePath(): string
+    {
+        $fileName = sprintf("%s%s_%s.txt", date("Y-m-d"), $this->isCron === TRUE ? "_cron" : "", $this->level);
+        return $this->param->get("LOG_DIR") . DIRECTORY_SEPARATOR . $fileName;
+    }
+
+    private function createFileIfNotExist(string $filePath): bool
     {
         try {
-            $logFilePath = $this->filePath;
-            if ($logFilePath !== NULL) {
-                $logFileSize = filesize($logFilePath) / 1000000;
-                if ($logFileSize < $this->limitLogFileInMo) {
-                    if ($this->isSendToTelegram === TRUE) {
-                        $this->sendLogToTelegram();
-                    }
-                    [
-                        "dirname" => $logFileDir,
-                        "filename" => $logFileFilename,
-                        "extension" => $logFileExtension
-                    ] = pathinfo($logFilePath);
-                    $tempFilePath = sprintf(
-                        "%s%s%s.%s",
-                        $logFileDir,
-                        DIRECTORY_SEPARATOR,
-                        $logFileFilename . "_bis",
-                        $logFileExtension
-                    );
-                    $streamContext = stream_context_create();
-                    // get content of current logfile as context
-                    // to avoid load the full file in memory
-                    $logFileContext = fopen($logFilePath, 'rb', 1, $streamContext);
-                    if (FALSE === $logFileContext) {
-                        $this->sendExceptionOrError(error_get_last());
-                    } else {
-                        $this->filesystem->dumpFile($tempFilePath, $this->message);
-                        $this->filesystem->appendToFile($tempFilePath, $logFileContext);
-                        fclose($logFileContext);
-                        $this->filesystem->remove($logFilePath);
-                        $this->filesystem->rename($tempFilePath, $logFilePath);
-                    }
-                }
+            if ($this->filesystem->exists($filePath) === FALSE) {
+                $this->filesystem->dumpFile($filePath, "");
             }
-        } catch (IOException|Exception $e) {
-            $this->sendExceptionOrError((array)$e);
-            //do nothing to avoid infinite loop
+        } catch (Throwable) {
+            return FALSE;
         }
+        return TRUE;
     }
 
-    protected function sendExceptionOrError(?array $arrayExceptionOrError = NULL): void
+    private function formatHeader(): string
+    {
+        return sprintf("[%s] %s%s", date("Y-m-d H:i:s"), strtoupper($this->level), $this->isCron === TRUE ? " CRON" : "");
+    }
+
+    /**
+     * @return string[]
+     */
+    private function formatRequest(): array
+    {
+        $request = $this->requestStack->getCurrentRequest();
+        if ($request === NULL) {
+            return [];
+        }
+        return [sprintf(
+            "Request: %s %s from %s, params: %s",
+            $request->getMethod(),
+            $request->getRequestUri(),
+            $request->getClientIp(),
+            $this->varDumpService->array($this->varDumpService->getRequestParameters($request))
+        )];
+    }
+
+    /**
+     * @return string[]
+     */
+    private function formatException(Throwable $exception): array
+    {
+        $lines = [];
+        $prefix = "Exception";
+        $current = $exception;
+        while ($current !== NULL) {
+            $lines[] = sprintf(
+                "%s: %s \"%s\" (code %s) at %s:%d",
+                $prefix,
+                get_class($current),
+                $current->getMessage(),
+                $current->getCode(),
+                $this->relativePath($current->getFile()),
+                $current->getLine()
+            );
+            $prefix = "Caused by";
+            $current = $current->getPrevious();
+        }
+        if (in_array(get_class($exception), self::TRACE_BYPASS_EXCEPTIONS, TRUE) === TRUE) {
+            return $lines;
+        }
+        return [...$lines, ...$this->formatTrace($exception->getTrace())];
+    }
+
+    /**
+     * Only the frames of our code with their named arguments, vendor frames are counted
+     * @return string[]
+     */
+    private function formatTrace(array $trace): array
+    {
+        $lines = ["Trace:"];
+        $nbVendorFrame = 0;
+        foreach ($trace as $frame) {
+            $class = $frame["class"] ?? NULL;
+            if ($class === self::class || str_starts_with((string)$class, "App\\") === FALSE) {
+                $nbVendorFrame += ($class === self::class) ? 0 : 1;
+                continue;
+            }
+            $location = isset($frame["file"]) ? sprintf("%s:%d", $this->relativePath($frame["file"]), $frame["line"] ?? 0) : "internal";
+            $lines[] = sprintf(
+                "  %s %s%s%s(%s)",
+                $location,
+                $class,
+                $frame["type"] ?? "",
+                $frame["function"],
+                $this->formatArguments($frame)
+            );
+        }
+        if ($nbVendorFrame > 0) {
+            $lines[] = sprintf("  (+%d vendor frames)", $nbVendorFrame);
+        }
+        return count($lines) > 1 ? $lines : [];
+    }
+
+    private function formatArguments(array $frame): string
+    {
+        $args = $frame["args"] ?? [];
+        if (empty($args) === TRUE) {
+            return "";
+        }
+        $parameterNames = $this->getParameterNames($frame);
+        $formattedArgs = [];
+        foreach ($args as $index => $arg) {
+            $name = $parameterNames[$index] ?? "#" . $index;
+            $value = $this->varDumpService->isSensitiveKey($name) ? '"***"' : $this->varDumpService->varDump($arg);
+            $formattedArgs[] = sprintf("%s: %s", $name, $value);
+        }
+        return implode(", ", $formattedArgs);
+    }
+
+    /**
+     * @return string[]
+     */
+    private function getParameterNames(array $frame): array
     {
         try {
-            $errorMessage = $this->addDateTimeToMessage('ERROR LOG\n');
-            if (NULL !== $arrayExceptionOrError) {
-                $errorMessage .= "Error: " . $this->varDumpService->varDump($arrayExceptionOrError) . "\n";
-            }
-            $errorMessage .= "Original message: " . $this->message;
-            if (TRUE === $this->isSendToTelegram && NULL !== $this->telegramService) {
-                $this->telegramService->sendMessage($errorMessage);
-            }
-        } catch (\Exception $e) {
-            //do nothing to avoid infinite loop
+            $reflection = isset($frame["class"])
+                ? new ReflectionMethod($frame["class"], $frame["function"])
+                : new ReflectionFunction($frame["function"]);
+        } catch (Throwable) {
+            return [];
         }
+        return array_map(fn($parameter) => $parameter->getName(), $reflection->getParameters());
     }
 
-    /**
-     * We send only not empty error or warning log in production
-     * @return void
-     */
-    protected function sendLogToTelegram(): void
+    private function relativePath(string $path): string
     {
-        if (
-            empty($this->message) === FALSE &&
-            in_array($this->level, [self::ERROR, self::WARNING], TRUE) === TRUE &&
-            $this->param->get("APP_ENV") === "prod"
-        ) {
-            $this->telegramService->sendMessage($this->message);
-        }
-    }
-
-    /**
-     * Write Info log, used from controller to get all request send to the API
-     * @return void
-     */
-    public function writeInfoFromDebugBacktrace() : void
-    {
-        $this->message = $this->addDateTimeToMessage("BEGIN LOG\n");
-        if ($this->createFileIfNotExist() === TRUE) {
-            $this->message .= $this->parseDebugBacktrace(TRUE);
-            $this->message .= $this->addDateTimeToMessage("END LOG\n");
-            $this->writeLog();
-        }
+        return str_starts_with($path, $this->projectDir) ? substr($path, strlen($this->projectDir)) : $path;
     }
 }

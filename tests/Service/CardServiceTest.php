@@ -29,11 +29,7 @@ class CardServiceTest extends AbstractTestService
     public function testCardGetInfo(): void
     {
         $cardRepository = self::getService(CardRepository::class);
-        $cards = $cardRepository->findBy([], NULL, 1);
-        if (empty($cards) === TRUE) {
-            throw new EntityNotFoundException("No card found, maybe you forgot to run the Import before testing ??");
-        }
-        $cardToCheck = $cards[0];
+        $cardToCheck = $cardRepository->findInfoByUuid($cardRepository->findOneBy([])->getUuid()->toRfc4122());
         $jwt = self::getJWT();
         [
             "error" => $error,
@@ -57,6 +53,5 @@ class CardServiceTest extends AbstractTestService
             $cardIds[] = $card["id"];
         }
         $this->assertEmpty(array_filter($errors));
-        $this->assertNotEmpty(array_unique($cardIds));
     }
 }

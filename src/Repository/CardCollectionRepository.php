@@ -4,10 +4,10 @@ namespace App\Repository;
 
 use App\Entity\CardCollection;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
-use Doctrine\ORM\NonUniqueResultException;
-use Doctrine\ORM\NoResultException;
-use Doctrine\ORM\QueryBuilder;
+use App\Entity\Card;
+use App\Entity\User;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * @extends ServiceEntityRepository<CardCollection>
@@ -25,91 +25,81 @@ class CardCollectionRepository extends ServiceEntityRepository
     }
 
     /**
-     * @param QueryBuilder $qb
-     * @param array $filter
-     * @return QueryBuilder
+     * Everything serialized in the info route with 2 queries, the card collections are loaded apart
      */
-    public function returnQueryBuilderSearchFilter(QueryBuilder $qb, array $filter): QueryBuilder
+    public function findInfo(string $uuid): ?CardCollection
     {
-        if (isset($filter["slugName"]) === TRUE) {
-            $qb->andWhere("cardCollection.slugName LIKE :cardSlugName")
-                ->setParameter("cardSlugName", '%' . $filter["slugName"] . '%');
+        $qb = $this->createQueryBuilder("cc")
+            ->addSelect("u", "cover", "i", "c", "t", "pic", "cat", "sub", "type", "attr", "pr", "prs", "prr")
+            ->innerJoin("cc.user", "u")
+            ->leftJoin("cc.picture", "cover")
+            ->leftJoin("cc.items", "i")
+            ->leftJoin("i.card", "c")
+            ->leftJoin("c.translations", "t")
+            ->leftJoin("c.pictures", "pic")
+            ->leftJoin("c.category", "cat")
+            ->leftJoin("c.subCategory", "sub")
+            ->leftJoin("c.type", "type")
+            ->leftJoin("c.attribute", "attr");
+        foreach ([["i.print", "pr"], ["pr.set", "prs"], ["pr.rarity", "prr"]] as [$relation, $joinAlias]) {
+            $qb->leftJoin($relation, $joinAlias);
         }
-        if (isset($filter["user"]) === TRUE) {
-            $qb->andWhere("cardCollection.user = :deckUser")
-                ->setParameter("deckUser", $filter["user"]);
+        $found = $qb->where("cc.uuid = :uuid")
+            ->setParameter("uuid", Uuid::fromString($uuid), "uuid")
+            ->getQuery()
+            ->getOneOrNullResult();
+        if ($found === NULL) {
+            return NULL;
         }
-        return $qb;
+        $this->getEntityManager()->createQuery(
+            "SELECT c, st, a, la FROM " . Card::class . " c LEFT JOIN c.subTypes st LEFT JOIN c.archetypes a LEFT JOIN c.linkArrows la
+            WHERE c.id IN (SELECT IDENTITY(i.card) FROM " . CardCollection::class . " x JOIN x.items i WHERE x.id = :id)"
+        )->setParameter("id", $found->getId())->getResult();
+        return $found;
     }
 
     /**
-     * @param array $filter
-     * @param int $offset
-     * @param int $limit
-     * @return CardCollection[]
+     * @return array{items: CardCollection[], total: int}
      */
-    public function findFromSearchFilter(array $filter, int $offset, int $limit): array
+    public function searchByUser(User $user, ?string $text, array $sorts, int $page, int $limit): array
     {
-        $qb = $this->createQueryBuilder("cardCollection");
-        $qb = $this->returnQueryBuilderSearchFilter($qb, $filter);
-        return $qb->setMaxResults($limit)
-            ->setFirstResult($offset * $limit)
-            ->orderBy("cardCollection.slugName", "ASC")
-            ->getQuery()->getResult();
-    }
-
-    /**
-     * @param array $filter
-     * @return int
-     * @throws NoResultException
-     * @throws NonUniqueResultException
-     */
-    public function countFromSearchFilter(array $filter): int
-    {
-        $qb = $this->createQueryBuilder("cardCollection")
-            ->select("COUNT(cardCollection.id)");
-        $qb = $this->returnQueryBuilderSearchFilter($qb, $filter);
-        return $qb->getQuery()
-            ->getSingleScalarResult();
-    }
-
-    /**
-     * @param int $cardId
-     * @return CardCollection[]
-     */
-    public function findAllContainingCard(int $cardId): array
-    {
-        return $this->createQueryBuilder('cc')
-            ->innerJoin('cc.cardCardCollections', 'ccc')
-            ->innerJoin('ccc.card', 'c')
-            ->where('c.id = :cardId')
-            ->setParameter('cardId', $cardId)
+        $qb = $this->createQueryBuilder("cc")
+            ->addSelect("cover")
+            ->leftJoin("cc.picture", "cover")
+            ->where("cc.user = :user")
+            ->setParameter("user", $user);
+        if (empty($text) === FALSE) {
+            $qb->andWhere("cc.slugName LIKE :text")->setParameter("text", "%" . $text . "%");
+        }
+        $total = (int)(clone $qb)->select("COUNT(cc.id)")->resetDQLPart("join")->getQuery()->getSingleScalarResult();
+        foreach ($sorts ?: [["field" => "updatedAt", "direction" => "DESC"]] as ["field" => $field, "direction" => $direction]) {
+            $qb->addOrderBy("cc." . ($field === "name" ? "slugName" : $field), $direction);
+        }
+        $items = $qb->addOrderBy("cc.id", "ASC")
+            ->setFirstResult(($page - 1) * $limit)
+            ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
+        return ["items" => $items, "total" => $total];
     }
 
-    //    /**
-    //     * @return CardCollection[] Returns an array of CardCollection objects
-    //     */
-    //    public function findByExampleField($value): array
-    //    {
-    //        return $this->createQueryBuilder('c')
-    //            ->andWhere('c.exampleField = :val')
-    //            ->setParameter('val', $value)
-    //            ->orderBy('c.id', 'ASC')
-    //            ->setMaxResults(10)
-    //            ->getQuery()
-    //            ->getResult()
-    //        ;
-    //    }
-
-    //    public function findOneBySomeField($value): ?CardCollection
-    //    {
-    //        return $this->createQueryBuilder('c')
-    //            ->andWhere('c.exampleField = :val')
-    //            ->setParameter('val', $value)
-    //            ->getQuery()
-    //            ->getOneOrNullResult()
-    //        ;
-    //    }
+    /**
+     * @param int[] $ids
+     * @return array<int, int> number of cards by id
+     */
+    public function countCards(array $ids): array
+    {
+        if (empty($ids) === TRUE) {
+            return [];
+        }
+        $rows = $this->createQueryBuilder("cc")
+            ->select("cc.id", "SUM(i.quantity) AS nbCard")
+            ->innerJoin("cc.items", "i")
+            ->where("cc.id IN (:ids)")
+            ->setParameter("ids", $ids)
+            ->groupBy("cc.id")
+            ->getQuery()
+            ->getScalarResult();
+        return array_map("intval", array_column($rows, "nbCard", "id"));
+    }
 }

@@ -2,10 +2,7 @@
 
 namespace App\Tests\Service;
 
-use App\Repository\CardRepository;
 use App\Service\CardPicture;
-use Doctrine\ORM\EntityNotFoundException;
-use function PHPUnit\Framework\fileExists;
 
 class CardPictureServiceTest extends AbstractTestService
 {
@@ -17,27 +14,12 @@ class CardPictureServiceTest extends AbstractTestService
         parent::setUp();
     }
 
-    /**
-     * @return void
-     * @throws EntityNotFoundException
-     */
-    public function testCardPictureGetPicture(): void
+    public function testGetPictureOnlyServesKnownNames(): void
     {
-        $cardRepository = self::getService(CardRepository::class);
-        $slugName = "cosmo-queen";
-        $result = $cardRepository->findBy(["slugName" => $slugName]);
-        if (empty($result) === TRUE) {
-            throw new EntityNotFoundException(
-                sprintf(
-                    "Card with slugName '%s' not found, maybe you don't run Import before testing ??",
-                    $slugName
-                )
-            );
-        }
-        $card = $result[0];
-        $cardPicture = $card->getPictures()[0];
-        $name = $cardPicture->getPictureSmall();
-        $filePath = $this->service->getPicture($card, $cardPicture, $name);
-        $this->assertTrue((bool)fileExists($filePath));
+        $uuid = "01a22bf4-27a7-7388-a117-b59e54e315d8";
+        $dir = self::getContainer()->getParameter("CARD_UPLOAD_DIR");
+        $this->assertSame($dir . "/default.png", $this->service->getPicture($uuid, "picture.jpg"));
+        $this->assertSame($dir . "/default.png", $this->service->getPicture($uuid, "../../../.env"));
+        $this->assertSame($dir . "/default.png", $this->service->getPicture($uuid, "picture.php"));
     }
 }

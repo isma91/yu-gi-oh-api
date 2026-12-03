@@ -5,25 +5,30 @@ namespace App\Service\Tool\Set;
 use App\Entity\Set;
 use App\Repository\SetRepository;
 use App\Service\Tool\Abstract\AbstractORM;
-use App\Service\Tool\ORMSearch;
 use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Component\String\Slugger\SluggerInterface;
 
 class ORM extends AbstractORM
 {
-    protected ORMSearch $ORMSearch;
-
-    public function __construct(EntityManagerInterface $em, SetRepository $repository, SluggerInterface $slugger)
+    public function __construct(EntityManagerInterface $em, SetRepository $repository)
     {
-        $this->ORMSearch = new ORMSearch($repository);
         parent::__construct($em, $repository);
     }
 
-    /**
-     * @return ORMSearch
-     */
-    public function getORMSearch(): ORMSearch
+    public function findInfo(int $id): ?Set
     {
-        return $this->ORMSearch;
+        return $this->repository->findInfo($id);
+    }
+
+    /**
+     * @return array{sets: Set[], total: int}
+     */
+    public function search(array $filter, array $sorts, int $page, int $limit): array
+    {
+        return $this->repository->search($filter, $sorts, $page, $limit);
+    }
+
+    public function findAllForFilter(): array
+    {
+        return $this->repository->findAllForFilter();
     }
 }

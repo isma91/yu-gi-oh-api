@@ -3,230 +3,76 @@ declare(strict_types=1);
 
 namespace App\Tests\Controller;
 
-use App\Entity\Deck;
-use App\Repository\CardRepository;
-use App\Repository\DeckRepository;
-use App\Repository\UserRepository;
-use Doctrine\ORM\EntityNotFoundException;
 use JsonException;
-use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Component\HttpFoundation\Response;
 
 class DeckControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/deck";
+    /**
+     * @throws JsonException
+     */
+    public function testDeckLifecycle(): void
+    {
+        $owner = $this->getJwt();
+        $other = $this->getJwt(TRUE);
+        $blueEyes = $this->findFixtureCard();
+        $pot = $this->findFixtureCard(55144522);
+        $this->assertStatus(Response::HTTP_UNAUTHORIZED, self::REQUEST_POST, "/deck/create", ["name" => "x"]);
+        $deck = $this->assertStatus(Response::HTTP_OK, self::REQUEST_POST, "/deck/create", [
+            "name" => "Dragons",
+            "cards" => [
+                ["card" => $blueEyes->getUuid()->toRfc4122(), "zone" => "main-deck", "quantity" => 3, "picture" => $blueEyes->getPictures()->first()->getUuid()->toRfc4122()],
+                ["card" => $blueEyes->getUuid()->toRfc4122(), "zone" => "side-deck", "quantity" => 1],
+                ["card" => $pot->getUuid()->toRfc4122(), "zone" => "main-deck", "quantity" => 1],
+                ["card" => $pot->getUuid()->toRfc4122(), "zone" => "main-deck", "quantity" => 1],
+            ],
+        ], $owner)["data"]["deck"];
+        self::assertFalse($deck["isPublic"]);
+        self::assertCount(3, $deck["deckCards"]);
+        self::assertFalse($deck["validation"]["isValid"]);
+        self::assertSame(["MAIN_DECK_TOO_SMALL", "TOO_MANY_COPIES"], array_column($deck["validation"]["errors"], "code"));
+        self::assertSame(5, $deck["validation"]["errors"][0]["count"]);
+        self::assertSame(4, $deck["validation"]["errors"][1]["count"]);
+
+        $url = "/deck/info/" . $deck["uuid"];
+        $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, $url, [], $owner);
+        $this->assertStatus(Response::HTTP_OK, self::REQUEST_GET, $url, [], $other, "admin can see a private deck");
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_POST, "/deck/edit/" . $deck["uuid"], ["name" => "x"], $other);
+
+        $edited = $this->assertStatus(Response::HTTP_OK, self::REQUEST_POST, "/deck/edit/" . $deck["uuid"], [
+            "name" => "Dragons v2", "isPublic" => "true", "picture" => $blueEyes->getPictures()->first()->getUuid()->toRfc4122(),
+            "cards" => [["card" => $pot->getUuid()->toRfc4122(), "zone" => "extra-deck", "quantity" => 16]],
+        ], $owner)["data"]["deck"];
+        self::assertTrue($edited["isPublic"]);
+        self::assertSame(["MAIN_DECK_TOO_SMALL", "EXTRA_DECK_TOO_BIG", "TOO_MANY_COPIES"], array_column($edited["validation"]["errors"], "code"));
+
+        $list = $this->assertStatus(Response::HTTP_OK, self::REQUEST_POST, "/search/deck-current-user", ["text" => "dragons v2"], $owner)["data"];
+        self::assertSame(1, $list["total"]);
+        self::assertSame(16, $list["decks"][0]["nbCard"]);
+        self::assertSame($blueEyes->getPictures()->first()->getUuid()->toRfc4122(), $list["decks"][0]["picture"]["uuid"]);
+
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_DELETE, "/deck/delete/" . $deck["uuid"], [], $other);
+        $this->assertStatus(Response::HTTP_OK, self::REQUEST_DELETE, "/deck/delete/" . $deck["uuid"], [], $owner);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, $url, [], $owner);
+    }
 
     /**
      * @throws JsonException
      */
-    public function testDeckBase(): void
+    public function testBadCards(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
-    }
-
-    /**
-     * Needed twice because we use it also in the update deck
-     * @return array
-     * @throws EntityNotFoundException
-     */
-    public function getDeckCreateRequest(): array
-    {
-        self::initiateClient();
-        //deck all fieldType
-        $param = self::$client->getContainer()->get(ParameterBagInterface::class);
-        $mainDeckName = $param->get("MAIN_DECK_NAME");
-        $extraDeckName = $param->get("EXTRA_DECK_NAME");
-        $sideDeckName = $param->get("SIDE_DECK_NAME");
-        //take some card
-        $cardRepository = self::$client->getContainer()->get(CardRepository::class);
-        $cosmoQueen = $cardRepository->findOneBy(["slugName" => "cosmo-queen"]);
-        $ashBlossom = $cardRepository->findOneBy(["slugName" => "ash-blossom-and-joyous-spring"]);
-        $accesscodeTalker = $cardRepository->findOneBy(["slugName" => "accesscode-talker"]);
-        //check that all these card exist
-        if ($cosmoQueen === NULL) {
-            throw new EntityNotFoundException(
-                "Card 'Cosmo Queen' not found, maybe you don't run the Import before testing ??"
-            );
-        }
-        if ($ashBlossom === NULL) {
-            throw new EntityNotFoundException(
-                "Card 'Ash Blossom and Joyous Spring' not found, maybe you don't run the Import before testing ??"
-            );
-        }
-        if ($accesscodeTalker === NULL) {
-            throw new EntityNotFoundException(
-                "Card 'Accesscode Talker' not found, maybe you don't run the Import before testing ??"
-            );
-        }
-        //fulfill the request param to create a deck
-        return [
-            "name" => "deck-test",
-            "isPublic" => FALSE,
-            "deck-card" => [
-                $mainDeckName => [
-                    ["id" => $cosmoQueen->getId(), "nbCopie" => 3],
-                    ["id" => $ashBlossom->getId(), "nbCopie" => 3],
-                ],
-                $extraDeckName => [
-                    ["id" => $accesscodeTalker->getId(), "nbCopie" => 3]
-                ],
-                $sideDeckName => [
-                    ["id" => $accesscodeTalker->getId(), "nbCopie" => 1],
-                    ["id" => $ashBlossom->getId(), "nbCopie" => 2],
-                ]
-            ]
+        $jwt = $this->getJwt();
+        $blueEyes = $this->findFixtureCard()->getUuid()->toRfc4122();
+        $pot = $this->findFixtureCard(55144522);
+        $cases = [
+            [["card" => "nope", "zone" => "main-deck"], "Card 0 not found."],
+            [["card" => $blueEyes, "zone" => "hand"], "Card 0: zone must be one of main-deck, extra-deck, side-deck."],
+            [["card" => $blueEyes, "zone" => "main-deck", "quantity" => 0], "Card 0: quantity must be between 1 and 60."],
+            [["card" => $blueEyes, "zone" => "main-deck", "picture" => $pot->getPictures()->first()->getUuid()->toRfc4122()], "Card 0: picture not found for this card."],
         ];
-    }
-
-    /**
-     * @group deck-get-info
-     * @group deck-update-public
-     * @group deck-update-info
-     * @group deck-delete
-     * @throws EntityNotFoundException
-     * @throws JsonException
-     */
-    public function testDeckCreate(): void
-    {
-        $deckCreateRequestParam = $this->getDeckCreateRequest();
-        [
-            "status" => $status
-        ] = self::runProtectedRoute(
-            $this->baseUrl . "/create",
-            self::REQUEST_POST,
-            $deckCreateRequestParam
-        );
-        $this->assertSame(Response::HTTP_CREATED, $status);
-    }
-
-    /**
-     * Return the Deck test created by the User test
-     * @return Deck
-     * @throws EntityNotFoundException
-     */
-    public function getTestDeck(): Deck
-    {
-        self::initiateClient();
-        $userRepository = self::$client->getContainer()->get(UserRepository::class);
-        $user = $userRepository->findOneBy(["username" => self::$userCredentialByRoleArray["user"]["username"]]);
-        if ($user === NULL) {
-            throw new EntityNotFoundException("User test not found, maybe you forgot to load fixtures ??");
+        foreach ($cases as [$card, $error]) {
+            $content = $this->assertStatus(Response::HTTP_BAD_REQUEST, self::REQUEST_POST, "/deck/create", ["name" => "x", "cards" => [$card]], $jwt);
+            self::assertSame($error, $content["error"]);
         }
-        $deckRepository = self::$client->getContainer()->get(DeckRepository::class);
-        $decks = $deckRepository->findBy(["user" => $user]);
-        if (empty($decks) === TRUE) {
-            throw new EntityNotFoundException("Deck test not found, maybe you forgot to run testDeckCreate ??");
-        }
-        return $decks[0];
-    }
-
-    /**
-     * @depends testDeckCreate
-     * @group deck-get-info
-     * @return void
-     * @throws EntityNotFoundException
-     * @throws JsonException
-     */
-    public function testDeckGetInfoWithAuth(): void
-    {
-        $deck = $this->getTestDeck();
-        [
-            "status" => $status,
-            "content" => $content
-        ] = self::runProtectedRoute($this->baseUrl . "/info/" . $deck->getId());
-        $this->assertSame(Response::HTTP_OK, $status);
-        $this->assertNotEmpty($content["data"]["deck"]);
-        $this->assertSame($content["data"]["deck"]["id"], $deck->getId());
-    }
-
-    /**
-     * @depends testDeckCreate
-     * @group deck-get-info
-     * @return void
-     * @throws EntityNotFoundException
-     * @throws JsonException
-     */
-    public function testDeckGetInfoWithoutAuth(): void
-    {
-        $deck = $this->getTestDeck();
-        self::expectRouteUnauthorized($this->baseUrl . "/info/" . $deck->getId());
-    }
-
-    /**
-     * @depends testDeckCreate
-     * @group deck-update-public
-     * @return void
-     * @throws EntityNotFoundException
-     * @throws JsonException
-     */
-    public function testDeckUpdatePublic(): void
-    {
-        $deck = $this->getTestDeck();
-        $isPublicBeforeUpdate = $deck->isIsPublic();
-        $publicValue = ($isPublicBeforeUpdate === TRUE) ? 0 : 1;
-        $url = sprintf("%s/update-public/%d/%d", $this->baseUrl, $deck->getId(), $publicValue);
-        [
-            "status" => $status,
-            "content" => $content,
-        ] = self::runProtectedRoute($url, self::REQUEST_PUT);
-        $this->assertSame(Response::HTTP_OK, $status);
-        $this->assertNotEmpty($content["data"]["deck"]);
-        $this->assertSame($content["data"]["deck"]["isPublic"], !$isPublicBeforeUpdate);
-    }
-
-    /**
-     * @depends testDeckCreate
-     * @group deck-update-info
-     * @return void
-     * @throws EntityNotFoundException
-     * @throws JsonException
-     */
-    public function testDeckUpdateInfo(): void
-    {
-        $deck = $this->getTestDeck();
-        $deckNameBeforeUpdate = $deck->getName();
-        $cardSideDeckCountBeforeUpdate = $deck->getCardSideDecks()->count();
-        $url = sprintf("%s/edit/%d", $this->baseUrl, $deck->getId());
-        $deckUpdateRequest = $this->getDeckCreateRequest();
-        $param = self::$client->getContainer()->get(ParameterBagInterface::class);
-        $sideDeckName = $param->get("SIDE_DECK_NAME");
-        $deckUpdateRequest["name"] = "test-deck-bis";
-        $deckUpdateRequest["deck-card"][$sideDeckName] = [];
-        [
-            "status" => $status
-        ] = self::runProtectedRoute($url, self::REQUEST_POST, $deckUpdateRequest);
-        $this->assertSame(Response::HTTP_OK, $status);
-        [
-            "status" => $status,
-            "content" => $content
-        ] = self::runProtectedRoute($this->baseUrl . "/info/" . $deck->getId());
-        $deckData = $content["data"]["deck"];
-        $this->assertSame(Response::HTTP_OK, $status);
-        $this->assertNotEmpty($deckData);
-        $this->assertNotSame($deckData["name"], $deckNameBeforeUpdate);
-        $this->assertNotSame(count($deckData["cardSideDecks"]), $cardSideDeckCountBeforeUpdate);
-    }
-
-    /**
-     * @depends testDeckCreate
-     * @group deck-delete
-     * @return void
-     * @throws EntityNotFoundException
-     * @throws JsonException
-     */
-    public function testDeckDelete(): void
-    {
-        $deck = $this->getTestDeck();
-        $url = sprintf("%s/delete/%d", $this->baseUrl, $deck->getId());
-        [
-            "status" => $status
-        ] = self::runProtectedRoute($url, self::REQUEST_DELETE);
-        $this->assertSame(Response::HTTP_OK, $status);
-        [
-            "status" => $status,
-            "content" => $content
-        ] = self::runProtectedRoute($this->baseUrl . "/info/" . $deck->getId());
-        $this->assertSame(Response::HTTP_NOT_FOUND, $status);
-        $this->assertEmpty($content["data"]);
     }
 }

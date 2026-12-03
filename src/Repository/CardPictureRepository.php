@@ -4,7 +4,9 @@ namespace App\Repository;
 
 use App\Entity\CardPicture;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * @extends ServiceEntityRepository<CardPicture>
@@ -16,31 +18,38 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class CardPictureRepository extends ServiceEntityRepository
 {
-    public function __construct(
-        ManagerRegistry $registry,
-        private readonly FindAllContainingCardRepository $findAllContainingCardRepository
-    )
+    public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, CardPicture::class);
     }
 
     /**
-     * @param int $cardId
-     * @return CardPicture[]
+     * @param string[] $uuids
+     * @return array<string, CardPicture> by uuid, unknown or malformed uuids are just missing
      */
-    public function findAllContainingCard(int $cardId): array
+    public function findByUuids(array $uuids): array
     {
-        $tableAliasName = 'cp';
-        $qb = $this->createQueryBuilder($tableAliasName);
-        return $this->findAllContainingCardRepository
-            ->findAllContainingCard(
-                $qb,
-                $tableAliasName,
-                $cardId,
-                'c',
-                'card'
-            );
+        $binaries = [];
+        foreach (array_unique($uuids) as $uuid) {
+            if (is_string($uuid) === TRUE && Uuid::isValid($uuid) === TRUE) {
+                $binaries[] = Uuid::fromString($uuid)->toBinary();
+            }
+        }
+        if (empty($binaries) === TRUE) {
+            return [];
+        }
+        $result = [];
+        $entities = $this->createQueryBuilder("p")
+            ->where("p.uuid IN (:uuids)")
+            ->setParameter("uuids", $binaries, ArrayParameterType::BINARY)
+            ->getQuery()
+            ->getResult();
+        foreach ($entities as $entity) {
+            $result[$entity->getUuid()->toRfc4122()] = $entity;
+        }
+        return $result;
     }
+
 
     //    /**
     //     * @return CardPicture[] Returns an array of CardPicture objects

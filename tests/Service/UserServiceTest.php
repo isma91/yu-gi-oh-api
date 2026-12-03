@@ -36,36 +36,26 @@ class UserServiceTest extends AbstractTestService
         $this->assertSame($userInfo["username"], $userCredential["username"]);
     }
 
-    /**
-     * @return void
-     * @throws EntityNotFoundException
-     */
-    public function testUserLoginWithBadJwt(): void
+    public function testUserRefreshLoginWithBadRefreshToken(): void
     {
-        $jwt = self::getJWT();
-        $jwt[0] = "f";
         [
             "error" => $error,
             "user" => $userInfo
-        ] = $this->service->loginFromJwt($jwt);
+        ] = $this->service->refreshLogin(str_repeat("a", 64));
         $this->assertNotEmpty($error);
         $this->assertEmpty($userInfo);
     }
 
-    /**
-     * @return void
-     * @throws EntityNotFoundException
-     */
-    public function testUserLoginWithGoodJwt(): void
+    public function testUserRefreshLoginIsOneShot(): void
     {
-        $userCredential = self::$userCredentialByRoleArray["user"];
-        $jwt = self::getJWT();
-        [
-            "error" => $error,
-            "user" => $userInfo
-        ] = $this->service->loginFromJwt($jwt);
+        $credential = self::$userCredentialByRoleArray["user"];
+        ["user" => $login] = $this->service->login($credential);
+        ["error" => $error, "user" => $userInfo] = $this->service->refreshLogin($login["refreshToken"]);
         $this->assertEmpty($error);
-        $this->assertSame($userInfo["username"], $userCredential["username"]);
+        $this->assertSame($credential["username"], $userInfo["username"]);
+        $this->assertNotSame($login["jwt"], $userInfo["jwt"]);
+        ["error" => $error] = $this->service->refreshLogin($login["refreshToken"]);
+        $this->assertNotEmpty($error);
     }
 
     /**

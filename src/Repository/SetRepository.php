@@ -4,9 +4,6 @@ namespace App\Repository;
 
 use App\Entity\Set;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
-use Doctrine\ORM\NonUniqueResultException;
-use Doctrine\ORM\NoResultException;
-use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -25,60 +22,69 @@ class SetRepository extends ServiceEntityRepository
     }
 
     /**
-     * @param QueryBuilder $qb
-     * @param array $filter
-     * @return QueryBuilder
+     * Set with its prints, their rarity and a summary of each card in one query
      */
-    public function returnQueryBuilderSearchFilter(QueryBuilder $qb, array $filter): QueryBuilder
+    public function findInfo(int $id): ?Set
     {
-        if (isset($filter["slugName"]) === TRUE) {
-            $qb->andWhere("s.slugName LIKE :cardSlugName")
-                ->setParameter("cardSlugName", '%' . $filter["slugName"] . '%');
-        }
-        if (isset($filter["code"]) === TRUE) {
-            $qb->andWhere("s.code = :code")
-                ->setParameter("code", $filter["code"]);
-        }
-        if (isset($filter["dateBegin"]) === TRUE) {
-            $qb->andWhere("s.releaseDate >= :dateBegin")
-                ->setParameter("dateBegin", $filter["dateBegin"]);
-        }
-        if (isset($filter["dateEnd"]) === TRUE) {
-            $qb->andWhere("s.releaseDate <= :dateEnd")
-                ->setParameter("dateEnd", $filter["dateEnd"]);
-        }
-        return $qb;
+        return $this->createQueryBuilder("s")
+            ->addSelect("p", "r", "c", "t", "pic")
+            ->leftJoin("s.prints", "p")
+            ->leftJoin("p.rarity", "r")
+            ->leftJoin("p.card", "c")
+            ->leftJoin("c.translations", "t")
+            ->leftJoin("c.pictures", "pic")
+            ->where("s.id = :id")
+            ->setParameter("id", $id)
+            ->orderBy("p.language", "ASC")
+            ->addOrderBy("p.code", "ASC")
+            ->getQuery()
+            ->getOneOrNullResult();
     }
 
     /**
-     * @param array $filter
-     * @param int $offset
-     * @param int $limit
-     * @return Set[]
+     * @return array{sets: Set[], total: int}
      */
-    public function findFromSearchFilter(array $filter, int $offset, int $limit): array
+    public function search(array $filter, array $sorts, int $page, int $limit): array
     {
         $qb = $this->createQueryBuilder("s");
-        $qb = $this->returnQueryBuilderSearchFilter($qb, $filter);
-        return $qb->setMaxResults($limit)
-            ->setFirstResult($offset * $limit)
-            ->orderBy("s.slugName", "ASC")
-            ->getQuery()->getResult();
+        if (empty($filter["text"]) === FALSE) {
+            $qb->andWhere("s.slugName LIKE :text OR s.code LIKE :code")
+                ->setParameter("text", "%" . $filter["text"] . "%")
+                ->setParameter("code", "%" . $filter["code"] . "%");
+        }
+        foreach (["releaseDate", "nbCard"] as $field) {
+            foreach (["Min" => ">=", "Max" => "<="] as $suffix => $operator) {
+                if (isset($filter[$field . $suffix]) === TRUE) {
+                    $qb->andWhere(sprintf("s.%s %s :%s%s", $field, $operator, $field, $suffix))->setParameter($field . $suffix, $filter[$field . $suffix]);
+                }
+            }
+        }
+        $total = (int)(clone $qb)->select("COUNT(s.id)")->getQuery()->getSingleScalarResult();
+        foreach ($sorts ?: [["field" => "releaseDate", "direction" => "DESC"]] as $index => ["field" => $field, "direction" => $direction]) {
+            $column = $field === "name" ? "s.slugName" : "s." . $field;
+            $qb->addSelect(sprintf("CASE WHEN %s IS NULL THEN 1 ELSE 0 END AS HIDDEN empty%d", $column, $index))
+                ->addOrderBy("empty" . $index, "ASC")
+                ->addOrderBy($column, $direction);
+        }
+        $sets = $qb->addOrderBy("s.id", "ASC")
+            ->setFirstResult(($page - 1) * $limit)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+        return ["sets" => $sets, "total" => $total];
     }
 
     /**
-     * @param array $filter
-     * @return int
-     * @throws NoResultException
-     * @throws NonUniqueResultException
+     * Light list for the search form, a Set entity per row would be too heavy for 1000+ sets
      */
-    public function countFromSearchFilter(array $filter): int
+    public function findAllForFilter(): array
     {
-        $qb = $this->createQueryBuilder("s")
-            ->select("COUNT(s.id)");
-        $qb = $this->returnQueryBuilderSearchFilter($qb, $filter);
-        return $qb->getQuery()
-            ->getSingleScalarResult();
+        $sets = $this->createQueryBuilder("s")
+            ->select("s.id", "s.name", "s.code", "s.releaseDate")
+            ->orderBy("s.slugName", "ASC")
+            ->getQuery()
+            ->getArrayResult();
+        return array_map(fn(array $set) => [...$set, "releaseDate" => $set["releaseDate"]?->format(DATE_ATOM)], $sets);
     }
 
     //    /**

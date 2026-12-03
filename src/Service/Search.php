@@ -2,481 +2,151 @@
 
 namespace App\Service;
 
-use App\Service\Archetype as ArchetypeService;
-use App\Service\Card as CardService;
-use App\Service\CardAttribute as CardAttributeService;
-use App\Service\Category as CategoryService;
-use App\Service\PropertyType as PropertyTypeService;
-use App\Service\SubPropertyType as SubPropertyTypeService;
-use App\Service\SubType as SubTypeService;
-use App\Service\Tool\ORMSearch;
-use App\Service\Type as TypeService;
-use App\Service\Deck as DeckService;
-use App\Service\Set as SetService;
-use App\Service\CardCollection as CardCollectionService;
-use DateTime;
+use App\Entity\Archetype;
+use App\Entity\CardAttribute;
+use App\Entity\Category;
+use App\Entity\Format;
+use App\Entity\LinkArrow;
+use App\Entity\Rarity;
+use App\Entity\SubType;
+use App\Entity\Type;
+use App\Repository\CardPrintRepository;
+use App\Repository\CardRepository;
+use App\Service\Tool\Card\ORM as CardORMService;
+use App\Service\Tool\Set\ORM as SetORMService;
+use Doctrine\ORM\EntityManagerInterface;
 use Exception;
 
 class Search
 {
-    private CustomGeneric $customGenericService;
-    public function __construct(CustomGeneric $customGenericService)
+    public const DEFAULT_LIMIT = 30;
+    public const MAX_LIMIT = 100;
+    private const SET_SORT_FIELDS = ["name", "code", "releaseDate", "nbCard"];
+
+    public function __construct(
+        private readonly CustomGeneric $customGenericService,
+        private readonly CardORMService $cardORMService,
+        private readonly SetORMService $setORMService,
+        private readonly CardPrintRepository $cardPrintRepository,
+        private readonly EntityManagerInterface $em
+    )
     {
-        $this->customGenericService = $customGenericService;
     }
 
     /**
-     * @param array $filter
-     * @param string $filterFieldName
-     * @param array|null $entityIdArray
-     * @param object $entityService
-     * @return array
+     * Every value a card can be filtered on, and the bounds of the numeric and date fields
+     * @return array{error: string, errorDebug: string, filters: array}
      */
-    protected function fulfillFilterForCardFromEntityIdArray(
-        array $filter,
-        string $filterFieldName,
-        ?array $entityIdArray,
-        object $entityService
-    ): array
+    public function getFilters(): array
     {
-        if (empty($entityIdArray) === FALSE) {
-            $entityORMService = $entityService->getORMService();
-            foreach ($entityIdArray as $entityId) {
-                $entity = $entityORMService->findById($entityId);
-                if ($entity !== NULL) {
-                    $filter[$filterFieldName][] = $entity;
-                }
-            }
-        }
-        return $filter;
-    }
-
-    /**
-     * @param array $filter
-     * @param string $filterFieldName
-     * @param int|null $entityId
-     * @param object $entityService
-     * @return array
-     */
-    protected function fulfillFilterForCardFromEntityId(
-        array $filter,
-        string $filterFieldName,
-        ?int $entityId,
-        object $entityService
-    ): array
-    {
-        if ($entityId !== NULL) {
-            $entityORMService = $entityService->getORMService();
-            $entity = $entityORMService->findById($entityId);
-            if ($entity !== NULL) {
-                $filter[$filterFieldName] = $entity;
-            }
-        }
-        return $filter;
-    }
-
-    /**
-     * @param array $parameter
-     * @param Archetype $archetypeService
-     * @param CardAttribute $cardAttributeService
-     * @param Category $categoryService
-     * @param PropertyType $propertyTypeService
-     * @param SubPropertyType $subPropertyTypeService
-     * @param SubType $subTypeService
-     * @param Type $typeService
-     * @return array
-     */
-    public function createFilterForCard(
-        array $parameter,
-        ArchetypeService $archetypeService,
-        CardAttributeService $cardAttributeService,
-        CategoryService $categoryService,
-        PropertyTypeService $propertyTypeService,
-        SubPropertyTypeService $subPropertyTypeService,
-        SubTypeService $subTypeService,
-        TypeService $typeService
-    ): array
-    {
-        [
-            "archetype" => $archetypeIdArray,
-            "cardAttribute" => $cardAttributeIdArray,
-            "category" => $categoryId,
-            "subCategory" => $subCategoryId,
-            "propertyType" => $propertyTypeId,
-            "property" => $propertyRange,
-            "subPropertyType" => $subPropertyTypeId,
-            "subProperty" => $subPropertyIdArray,
-            "subType" => $subTypeIdArray,
-            "type" => $typeIdArray,
-            "isPendulum" => $isPendulumValueString,
-            "isEffect" => $isEffectMonsterValueString,
-        ] = $parameter;
-        $filter = [];
-        if (empty($isPendulumValueString) === FALSE && $isPendulumValueString !== "null") {
-            $filter["isPendulum"] = $isPendulumValueString === "true";
-        }
-        if (empty($isEffectMonsterValueString) === FALSE && $isEffectMonsterValueString !== "null") {
-            $filter["isEffect"] = $isEffectMonsterValueString === "true";
-        }
-        $filter = $this->fulfillFilterForCardFromEntityIdArray(
-            $filter,
-            "archetype",
-            $archetypeIdArray,
-            $archetypeService
-        );
-        $filter = $this->fulfillFilterForCardFromEntityIdArray(
-            $filter,
-            "attribute",
-            $cardAttributeIdArray,
-            $cardAttributeService
-        );
-        $filter = $this->fulfillFilterForCardFromEntityId(
-            $filter,
-            "category",
-            $categoryId,
-            $categoryService
-        );
-        if (isset($filter["category"]) === TRUE && $subCategoryId !== NULL) {
-            $filterCategoryEntity = $filter["category"];
-            $categorySubCategoryArray = $filterCategoryEntity->getSubCategories();
-            foreach ($categorySubCategoryArray as $subCategory) {
-                if ($subCategory->getId() === $subCategoryId) {
-                    $filter["subCategory"] = $subCategory;
-                    break;
-                }
-            }
-        }
-        $filter = $this->fulfillFilterForCardFromEntityId(
-            $filter,
-            "propertyType",
-            $propertyTypeId,
-            $propertyTypeService
-        );
-        if (isset($filter["propertyType"]) === TRUE && empty($propertyRange) === FALSE && count($propertyRange) === 2) {
-            $filterPropertyType = $filter["propertyType"];
-            unset($filter["propertyType"]);
-            $propertyTypePropertyArray = $filterPropertyType->getProperties();
-            sort($propertyRange);
-            $propertyRangeArray = range($propertyRange[0], $propertyRange[1]);
-            foreach ($propertyTypePropertyArray as $property) {
-                $propertyNumber = (int)$property->getSLugName();
-                if (in_array($propertyNumber, $propertyRangeArray, TRUE) === TRUE) {
-                    $filter["property"][] = $property;
-                }
-            }
-        }
-        $filter = $this->fulfillFilterForCardFromEntityId(
-            $filter,
-            "subPropertyType",
-            $subPropertyTypeId,
-            $subPropertyTypeService
-        );
-        if (isset($filter["subPropertyType"]) === TRUE) {
-            $filterSubPropertyType = $filter["subPropertyType"];
-            $subPropertyTypeSubPropertyArray = $filterSubPropertyType->getSubProperties()->toArray();
-            unset($filter["subPropertyType"]);
-            if (empty($subPropertyIdArray) === TRUE) {
-                $filter["subProperty"] = $subPropertyTypeSubPropertyArray;
-            } else {
-                foreach ($subPropertyTypeSubPropertyArray as $subProperty) {
-                    if (in_array($subProperty->getId(), $subPropertyIdArray, TRUE) === TRUE) {
-                        $filter["subProperty"][] = $subProperty;
-                    }
-                }
-            }
-        }
-        $filter = $this->fulfillFilterForCardFromEntityIdArray(
-            $filter,
-            "subType",
-            $subTypeIdArray,
-            $subTypeService
-        );
-        return $this->fulfillFilterForCardFromEntityIdArray(
-            $filter,
-            "type",
-            $typeIdArray,
-            $typeService
-        );
-    }
-
-    /**
-     * @param string $jwt
-     * @param array $parameter
-     * @param ORMSearch $ORMSearch
-     * @param bool $addUser
-     * @return array
-     */
-    public function fulfillBasicSearch(
-        string $jwt,
-        array $parameter,
-        ORMSearch $ORMSearch,
-        bool $addUser = FALSE
-    ): array
-    {
-        $response = [
-            ...$this->customGenericService->getEmptyReturnResponse(),
-            'filter' => []
-        ];
-        $user = $this->customGenericService->customGenericCheckJwt($jwt);
-        if ($user === NULL) {
-            $response["error"] = "No user found.";
-            return $response;
-        }
-        [
-            "offset" => $offset,
-            "limit" => $limit,
-            "name" => $name,
-        ] = $parameter;
-        $filter = [];
-        if ($addUser === TRUE) {
-            $filter  = [
-                "user" => $user
+        $response = [...$this->customGenericService->getEmptyReturnResponse(), "filters" => []];
+        try {
+            $lists = [
+                "category" => [Category::class, "slugNameEn", ["category_list"]],
+                "type" => [Type::class, "slugNameEn", ["type_list"]],
+                "subType" => [SubType::class, "slugNameEn", ["sub_type_list"]],
+                "attribute" => [CardAttribute::class, "slugNameEn", ["card_attribute_list"]],
+                "linkArrow" => [LinkArrow::class, "slugNameEn", ["link_arrow_list"]],
+                "archetype" => [Archetype::class, "slugName", ["archetype_list"]],
+                "format" => [Format::class, "slugName", ["format_list"]],
+                "rarity" => [Rarity::class, "slugName", ["rarity_list"]],
             ];
-        }
-        if (empty($offset) === FALSE) {
-            $ORMSearch->offset = $offset;
-        }
-        if (empty($limit) === FALSE) {
-            $ORMSearch->limit = $limit;
-        }
-        if (empty($name) === FALSE) {
-            $filter["slugName"] = $this->customGenericService->slugify($name);
-        }
-        $response["filter"] = $filter;
-        return $response;
-    }
-
-    /**
-     * @param string $jwt
-     * @param array $parameter
-     * @param Card $cardService
-     * @param Archetype $archetypeService
-     * @param CardAttribute $cardAttributeService
-     * @param Category $categoryService
-     * @param PropertyType $propertyTypeService
-     * @param SubPropertyType $subPropertyTypeService
-     * @param SubType $subTypeService
-     * @param Type $typeService
-     * @return array[
-     *  "error" => string,
-     *  "errorDebug" => string,
-     *  "card" => array[mixed],
-     *  "cardAllResultCount" => int
-     *  ]
-     */
-    public function card(
-        string $jwt,
-        array $parameter,
-        CardService $cardService,
-        ArchetypeService $archetypeService,
-        CardAttributeService $cardAttributeService,
-        CategoryService $categoryService,
-        PropertyTypeService $propertyTypeService,
-        SubPropertyTypeService $subPropertyTypeService,
-        SubTypeService $subTypeService,
-        TypeService $typeService
-    ): array
-    {
-        $response = [
-            ...$this->customGenericService->getEmptyReturnResponse(),
-            "card" => [],
-            "cardAllResultCount" => 0
-        ];
-        try {
-            $cardORMSearchService = $cardService->getORMService()->getORMSearch();
-            [
-                "error" => $error,
-                "filter" => $filter
-            ] = $this->fulfillBasicSearch($jwt, $parameter, $cardORMSearchService);
-            if ($error !== "") {
-                $response["error"] = $error;
-                return $response;
+            foreach ($lists as $name => [$className, $orderField, $groups]) {
+                $entities = $this->em->getRepository($className)->findBy([], [$orderField => "ASC"]);
+                $response["filters"][$name] = $this->customGenericService->getInfoSerialize($entities, $groups);
             }
-            $filterCard = $this->createFilterForCard(
-                $parameter,
-                $archetypeService,
-                $cardAttributeService,
-                $categoryService,
-                $propertyTypeService,
-                $subPropertyTypeService,
-                $subTypeService,
-                $typeService
-            );
-            $filter = array_merge($filter, $filterCard);
-            $cardResultArray = $cardORMSearchService->findFromSearchFilter($filter);
-            $newCardArray = [];
-            foreach ($cardResultArray as $card) {
-                $cardSerialize = $this->customGenericService->getInfoSerialize([$card], ["search_card"])[0];
-                $cardSerializePicture = [];
-                $cardSerializePictures = $cardSerialize["pictures"];
-                if (empty($cardSerializePictures) === FALSE) {
-                    $cardSerializePicture = $cardSerializePictures[0];
-                }
-                $cardSerialize["picture"] = $cardSerializePicture;
-                $newCardArray[] = $cardSerialize;
-            }
-            $cardAllResultCount = $cardORMSearchService->countFromSearchFilter($filter);
-            $response["card"] = $newCardArray;
-            $response["cardAllResultCount"] = $cardAllResultCount;
-            $this->customGenericService->addInfoLogFromDebugBacktrace();
+            $response["filters"]["set"] = $this->setORMService->findAllForFilter();
+            $response["filters"]["printLanguage"] = $this->cardPrintRepository->findLanguages();
+            $response["filters"]["bounds"] = $this->cardORMService->findSearchBounds();
+            $response["filters"]["sort"] = CardRepository::SORT_FIELDS;
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
             $response["errorDebug"] = sprintf('Exception : %s', $e->getMessage());
-            $response["error"] = "Error while search Card.";
+            $response["error"] = "Error while getting the search filters.";
         }
         return $response;
     }
 
     /**
-     * @param string $jwt
-     * @param array $parameter
-     * @param Deck $deckService
-     * @return array[
-     * "error" => string,
-     * "errorDebug" => string,
-     * "deck" => array[mixed],
-     * "deckAllResultCount" => int
+     * @return array{error: string, errorDebug: string, cards: array, total: int, page: int, limit: int}
      */
-    public function deckCurrentUser(string $jwt, array $parameter, DeckService $deckService): array
+    public function searchCard(array $parameter): array
     {
-        $response = [
-            ...$this->customGenericService->getEmptyReturnResponse(),
-            "deck" => [],
-            "deckAllResultCount" => 0
-        ];
+        $response = [...$this->customGenericService->getEmptyReturnResponse(), "cards" => [], "total" => 0];
         try {
-            $deckORMSearch = $deckService->getORMService()->getORMSearch();
-            [
-                "error" => $error,
-                "filter" => $filter
-            ] = $this->fulfillBasicSearch($jwt, $parameter, $deckORMSearch, TRUE);
-            if ($error !== "") {
+            [$sorts, $error] = $this->parseSort($parameter["sort"] ?? NULL, CardRepository::SORT_FIELDS);
+            [$page, $limit] = $this->getPagination($parameter);
+            $response = [...$response, "page" => $page, "limit" => $limit];
+            if ($error !== NULL) {
                 $response["error"] = $error;
                 return $response;
             }
-            $deck = $deckORMSearch->findFromSearchFilter($filter);
-            $response["deck"] = $this->customGenericService->getInfoSerialize($deck, ["deck_user_list"]);
-            $response["deckAllResultCount"] = $deckORMSearch->countFromSearchFilter($filter);
-            $this->customGenericService->addInfoLogFromDebugBacktrace();
+            $filter = $parameter;
+            $filter["text"] = empty($parameter["text"]) === TRUE ? NULL : $this->customGenericService->slugify($parameter["text"]);
+            ["cards" => $cards, "total" => $total] = $this->cardORMService->search($filter, $sorts, $page, $limit);
+            $response["cards"] = $this->customGenericService->getInfoSerialize($cards, ["search_card"]);
+            $response["total"] = $total;
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
             $response["errorDebug"] = sprintf('Exception : %s', $e->getMessage());
-            $response["error"] = "Error while listing your Decks.";
+            $response["error"] = "Error while searching cards.";
         }
         return $response;
     }
 
     /**
-     * @param string $jwt
-     * @param array $parameter
-     * @param Set $setService
-     * @return array[
-     * "error" => string,
-     * "errorDebug" => string,
-     * "set" => array[mixed],
-     * "setAllResultCount" => int
+     * @return array{error: string, errorDebug: string, sets: array, total: int, page: int, limit: int}
      */
-    public function set(string $jwt, array $parameter, SetService $setService): array
+    public function searchSet(array $parameter): array
     {
-        $response = [
-            ...$this->customGenericService->getEmptyReturnResponse(),
-            "set" => [],
-            "setAllResultCount" => 0
-        ];
+        $response = [...$this->customGenericService->getEmptyReturnResponse(), "sets" => [], "total" => 0];
         try {
-            $setORMSearch = $setService->getORMService()->getORMSearch();
-            $minYear = 1900;
-            $maxYear = 2100;
-            [
-                "code" => $code,
-                "yearBegin" => $yearBegin,
-                "yearEnd" => $yearEnd,
-            ] = $parameter;
-            [
-                "error" => $error,
-                "filter" => $filter
-            ] = $this->fulfillBasicSearch($jwt, $parameter, $setORMSearch);
-            if ($error !== "") {
+            [$sorts, $error] = $this->parseSort($parameter["sort"] ?? NULL, self::SET_SORT_FIELDS);
+            [$page, $limit] = $this->getPagination($parameter);
+            $response = [...$response, "page" => $page, "limit" => $limit];
+            if ($error !== NULL) {
                 $response["error"] = $error;
                 return $response;
             }
-            if (empty($code) === FALSE) {
-                $filter["code"] = strtoupper($code);
-            }
-            if (empty($yearBegin) === FALSE && $yearBegin >= $minYear && $yearBegin <= $maxYear) {
-                $filter["dateBegin"] = $yearBegin;
-            }
-            if (empty($yearEnd) === FALSE && $yearEnd >= $minYear && $yearEnd <= $maxYear) {
-                $filter["dateEnd"] = $yearEnd;
-            }
-            if (isset($filter["dateBegin"], $filter["dateEnd"]) === TRUE) {
-                $filterYearBegin = $filter["dateBegin"];
-                $filterYearEnd = $filter["dateEnd"];
-                if ($filterYearBegin > $filterYearEnd) {
-                    $filter["dateBegin"] = $filterYearEnd;
-                    $filter["dateEnd"] = $filterYearBegin;
-                }
-                $dateTimeBegin = new DateTime();
-                $dateTimeBegin->setDate($yearBegin, 01, 01)
-                    ->setTime(00, 00, 00);
-                $dateTimeEnd = new DateTime();
-                $dateTimeEnd->setDate($yearEnd, 12, 31)
-                    ->setTime(23, 59, 59);
-                $filter["dateBegin"] = $dateTimeBegin;
-                $filter["dateEnd"] = $dateTimeEnd;
-            }
-            $setResult = $setORMSearch->findFromSearchFilter($filter);
-            $response["set"] = $this->customGenericService->getInfoSerialize($setResult, ["set_search"]);
-            $response["setAllResultCount"] = $setORMSearch->countFromSearchFilter($filter);
-            $this->customGenericService->addInfoLogFromDebugBacktrace();
+            $filter = $parameter;
+            $filter["code"] = empty($parameter["text"]) === TRUE ? NULL : strtoupper(trim($parameter["text"]));
+            $filter["text"] = empty($parameter["text"]) === TRUE ? NULL : $this->customGenericService->slugify($parameter["text"]);
+            ["sets" => $sets, "total" => $total] = $this->setORMService->search($filter, $sorts, $page, $limit);
+            $response["sets"] = $this->customGenericService->getInfoSerialize($sets, ["set_search"]);
+            $response["total"] = $total;
         } catch (Exception $e) {
             $this->customGenericService->addExceptionLog($e);
             $response["errorDebug"] = sprintf('Exception : %s', $e->getMessage());
-            $response["error"] = "Error while listing your Decks.";
+            $response["error"] = "Error while searching sets.";
         }
         return $response;
     }
 
     /**
-     * @param string $jwt
-     * @param array $parameter
-     * @param CardCollection $cardCollectionService
-     * @return array[
-     * "error" => string,
-     * "errorDebug" => string,
-     * "collection" => array[mixed],
-     * "collectionAllResultCount" => int
+     * "atk:desc,name" -> [["field" => "atk", "direction" => "DESC"], ["field" => "name", "direction" => "ASC"]]
+     * @return array{0: array, 1: string|null} sorts and error
      */
-    public function cardCollectionCurrentUser(
-        string $jwt,
-        array $parameter,
-        CardCollectionService $cardCollectionService
-    ): array
+    public function parseSort(?string $sort, array $allowedFields): array
     {
-        $response = [
-            ...$this->customGenericService->getEmptyReturnResponse(),
-            "collection" => [],
-            "collectionAllResultCount" => 0
-        ];
-        try {
-            $cardCollectionORMSearch = $cardCollectionService->getORMService()->getORMSearch();
-            [
-                "error" => $error,
-                "filter" => $filter
-            ] = $this->fulfillBasicSearch($jwt, $parameter, $cardCollectionORMSearch, TRUE);
-            if ($error !== "") {
-                $response["error"] = $error;
-                return $response;
+        $sorts = [];
+        foreach (array_filter(array_map("trim", explode(",", (string)$sort))) as $item) {
+            [$field, $direction] = array_pad(explode(":", $item, 2), 2, "asc");
+            $direction = strtoupper($direction);
+            if (in_array($field, $allowedFields, TRUE) === FALSE || in_array($direction, ["ASC", "DESC"], TRUE) === FALSE) {
+                return [[], sprintf("Sort '%s' not allowed, fields: %s, direction: asc or desc", $item, implode(", ", $allowedFields))];
             }
-            $deck = $cardCollectionORMSearch->findFromSearchFilter($filter);
-            $response["collection"] = $this->customGenericService->getInfoSerialize($deck, ["collection_user_list"]);
-            $response["collectionAllResultCount"] = $cardCollectionORMSearch->countFromSearchFilter($filter);
-            $this->customGenericService->addInfoLogFromDebugBacktrace();
-        } catch (Exception $e) {
-            $this->customGenericService->addExceptionLog($e);
-            $response["errorDebug"] = sprintf('Exception : %s', $e->getMessage());
-            $response["error"] = "Error while listing your Collections.";
+            $sorts[] = ["field" => $field, "direction" => $direction];
         }
-        return $response;
+        return [$sorts, NULL];
+    }
+
+    /**
+     * @return array{0: int, 1: int}
+     */
+    public function getPagination(array $parameter): array
+    {
+        $page = max(1, (int)($parameter["page"] ?? 1));
+        $limit = min(self::MAX_LIMIT, max(1, (int)($parameter["limit"] ?? self::DEFAULT_LIMIT)));
+        return [$page, $limit];
     }
 }

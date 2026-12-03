@@ -8,29 +8,20 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ArchetypeControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/archetype";
-
     /**
      * @throws JsonException
      */
-    public function testArchetypeBase(): void
+    public function testBaseRouteNotFound(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/archetype");
     }
 
     /**
      * @throws JsonException
      */
-    public function testArchetypeGetAllWithoutAuth(): void
+    public function testGetAll(): void
     {
-        static::expectRouteUnauthorized($this->baseUrl . "/all");
-    }
-
-    /**
-     * @throws JsonException
-     */
-    public function testArchetypeGetAllWithAuth(): void
-    {
-        static::getAllProtected($this->baseUrl . "/all", "archetype");
+        $items = $this->assertProtectedList("/archetype/all", "archetype");
+        self::assertContains("Blue-Eyes", array_column($items, "name"));
     }
 }

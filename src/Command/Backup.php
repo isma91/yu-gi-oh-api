@@ -4,6 +4,7 @@ namespace App\Command;
 use DateTime;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
+use RuntimeException;
 use Google\Service\Drive\DriveFile;
 use JsonException;
 use phpseclib3\Exception\FileNotFoundException;
@@ -83,14 +84,7 @@ class Backup extends Command
         $this->logDir = $param->get("LOG_DIR");
         $this->param = $param;
         $this->loggerService = $loggerService;
-        $this->loggerService->setLevel(LoggerService::ERROR)->setIsCron(TRUE);
         $this->googleClient = $googleClient;
-        $this->googleClient->setScopes([
-            GoogleDriveService::DRIVE,
-            GoogleDriveService::DRIVE_FILE,
-            GoogleDriveService::DRIVE_METADATA_READONLY,
-            GoogleDriveService::DRIVE_READONLY,
-        ]);
         parent::__construct();
     }
 
@@ -100,7 +94,7 @@ class Backup extends Command
     public function configure(): void
     {
         $this
-            ->setDescription("Create a dump of the current state of DB + zip all current log file of the day to send it to a drive");
+            ->setDescription("Send a dump of the database and the log files of the previous days to Google Drive");
     }
 
     /**
@@ -111,6 +105,12 @@ class Backup extends Command
      */
     private function _initializeGoogleDrive(): void
     {
+        $this->googleClient->setScopes([
+            GoogleDriveService::DRIVE,
+            GoogleDriveService::DRIVE_FILE,
+            GoogleDriveService::DRIVE_METADATA_READONLY,
+            GoogleDriveService::DRIVE_READONLY,
+        ]);
         $this->googleDriveService = new GoogleDriveService($this->googleClient);
         $myDrive = $this->googleDriveService->files->get("root");
         $query = sprintf(
@@ -161,15 +161,19 @@ class Backup extends Command
                 $currentMonthFolderId = $currentMonthFolder->getId();
             }
             $databaseFilePath = $this->createDumpDatabase();
-            $gzipMimeType = "application/gzip";
-            $this->uploadFile($databaseFilePath, $gzipMimeType, $currentMonthFolderId);
-            $zipPath = $this->zipLogFile();
-            if ($zipPath !== null) {
-                $this->uploadFile($zipPath, $gzipMimeType, $currentMonthFolderId);
+            $this->uploadFile($databaseFilePath, "application/gzip", $currentMonthFolderId);
+            unlink($databaseFilePath);
+            $logFiles = $this->getPastLogFiles();
+            if (empty($logFiles) === FALSE) {
+                $zipPath = $this->zipLogFiles($logFiles);
+                $this->uploadFile($zipPath, "application/zip", $currentMonthFolderId);
+                unlink($zipPath);
+                array_map("unlink", $logFiles);
             }
-            $this->deleteOldLogFiles();
         } catch (GoogleException|GoogleServiceException|JsonException|FileNotFoundException|Exception $e) {
-            $this->loggerService->setException($e)
+            $this->loggerService->setLevel(LoggerService::ERROR)
+                ->setIsCron(TRUE)
+                ->setException($e)
                 ->addErrorExceptionOrTrace();
             return Command::FAILURE;
         }
@@ -221,8 +225,8 @@ class Backup extends Command
     }
 
     /**
-     * Create a dump of the current database
-     * @return string
+     * Create a gzipped dump of the current database, the password goes through the environment
+     * @throws RuntimeException
      */
     protected function createDumpDatabase(): string
     {
@@ -233,13 +237,24 @@ class Backup extends Command
             "dbname" => $dbName,
             "port" => $dbPort
         ] = $this->dbalParam;
-        $filename = $this->filePrefix . ".sql.gz";
-        $filePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $filename;
+        $sqlPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $this->filePrefix . ".sql";
+        $filePath = $sqlPath . ".gz";
         $cmd = sprintf(
-            "mysqldump --host=%s --port=%d --user=%s --password=%s %s | gzip -c > %s",
-            $dbHost, $dbPort, $dbUser, $dbPassword, $dbName, $filePath
+            "MYSQL_PWD=%s mysqldump --single-transaction --host=%s --port=%d --user=%s --result-file=%s %s && gzip -f %s",
+            escapeshellarg((string)$dbPassword),
+            escapeshellarg((string)$dbHost),
+            (int)$dbPort,
+            escapeshellarg((string)$dbUser),
+            escapeshellarg($sqlPath),
+            escapeshellarg((string)$dbName),
+            escapeshellarg($sqlPath)
         );
-        exec($cmd);
+        exec($cmd . " 2>&1", $output, $exitCode);
+        if ($exitCode !== 0) {
+            @unlink($sqlPath);
+            @unlink($filePath);
+            throw new RuntimeException("mysqldump failed: " . implode("\n", $output));
+        }
         return $filePath;
     }
 
@@ -271,40 +286,27 @@ class Backup extends Command
     }
 
     /**
-     * @param string $fileRegex
-     * @return bool
+     * Log files of the previous days, today's files are still written and go in tomorrow's backup
+     * @return string[]
      */
-    protected function checkIfLogFileExist(string $fileRegex): bool
+    protected function getPastLogFiles(): array
     {
-        $file = glob($this->logDir . DIRECTORY_SEPARATOR . $fileRegex);
-        return count($file) > 0;
+        $files = glob($this->logDir . DIRECTORY_SEPARATOR . "*.txt") ?: [];
+        return array_values(array_filter($files, fn(string $file) => str_starts_with(basename($file), $this->filePrefix) === FALSE));
     }
 
     /**
-     * Delete old log file who's not current date and not the .gitkeep file
-     * @return void
+     * @param string[] $files
+     * @throws RuntimeException
      */
-    protected function deleteOldLogFiles(): void
+    protected function zipLogFiles(array $files): string
     {
-        $fileRegex = $this->filePrefix . "*.txt";
-        $cmd = sprintf("find %s -type f -not -name '%s' -not -name '.gitkeep' -delete", $this->logDir, $fileRegex);
-        exec($cmd);
-    }
-
-    /**
-     * Zip all log file of the current day or return null if there is no log file
-     * @return string|null
-     */
-    protected function zipLogFile(): ?string
-    {
-        $fileRegex = $this->filePrefix . "*.txt";
-        $filesExist = $this->checkIfLogfileExist($fileRegex);
-        if ($filesExist === FALSE) {
-            return NULL;
-        }
         $zipPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $this->filePrefix . ".log.zip";
-        $cmd = sprintf("cd %s && zip %s %s", $this->logDir, $zipPath, $fileRegex);
-        exec($cmd);
+        $cmd = sprintf("zip -j -q %s %s", escapeshellarg($zipPath), implode(" ", array_map("escapeshellarg", $files)));
+        exec($cmd . " 2>&1", $output, $exitCode);
+        if ($exitCode !== 0) {
+            throw new RuntimeException("zip failed: " . implode("\n", $output));
+        }
         return $zipPath;
     }
 }

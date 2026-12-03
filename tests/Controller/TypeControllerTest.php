@@ -8,29 +8,20 @@ use Symfony\Component\HttpFoundation\Response;
 
 class TypeControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/type";
-
     /**
      * @throws JsonException
      */
-    public function testTypeBase(): void
+    public function testBaseRouteNotFound(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/type");
     }
 
     /**
      * @throws JsonException
      */
-    public function testTypeGetAllWithoutAuth(): void
+    public function testGetAll(): void
     {
-        static::expectRouteUnauthorized($this->baseUrl . "/all");
-    }
-
-    /**
-     * @throws JsonException
-     */
-    public function testTypeGetAllWithAuth(): void
-    {
-        static::getAllProtected($this->baseUrl . "/all", "type");
+        $items = $this->assertProtectedList("/type/all", "type");
+        self::assertContains("demon", array_column($items, "slugNameFr"));
     }
 }
