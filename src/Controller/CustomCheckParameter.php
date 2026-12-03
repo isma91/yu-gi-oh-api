@@ -171,6 +171,11 @@ class CustomCheckParameter implements CheckParameterInterface
                 $valueArray = $value;
                 if ($arrayType !== FALSE && $arrayType !== "") {
                     $valueArray = $this->_checkArray($arrayType, $value, $toExplode);
+                    $nbValue = count($toExplode === TRUE ? array_filter(explode(",", (string)$value), fn($el) => trim($el) !== "") : (array)$value);
+                    if (in_array($arrayType, ["int", "integer", "float"], TRUE) === TRUE && count($valueArray) !== $nbValue) {
+                        $error = sprintf("Field '%s' must be a list of %s", $field, $arrayType);
+                        break;
+                    }
                 }
                 if (empty($valueArray)) {
                     if ($isOptional === FALSE) {
@@ -266,9 +271,13 @@ class CustomCheckParameter implements CheckParameterInterface
      * @param string $format
      * @return DateTime|FALSE
      */
+    /**
+     * Strict: 2020-13-45 is refused instead of becoming 2021-02-14
+     */
     private function _checkDateFormat(string $date, string $format = 'Y-m-d H:i:s'): DateTime|FALSE
     {
-        return DateTime::createFromFormat($format, $date);
+        $dateTime = DateTime::createFromFormat($format, $date);
+        return $dateTime !== FALSE && $dateTime->format($format) === $date ? $dateTime : FALSE;
     }
 
     /**

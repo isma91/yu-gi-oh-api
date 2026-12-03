@@ -5,6 +5,7 @@ namespace App\Tests\Service;
 use App\Repository\SetRepository;
 use App\Service\Set;
 use App\Service\Tool\Set\ORM;
+use App\DataFixtures\CardTestFixtures;
 use Doctrine\ORM\EntityNotFoundException;
 
 class SetServiceTest extends AbstractTestService
@@ -29,15 +30,13 @@ class SetServiceTest extends AbstractTestService
     public function testSetGetInfo(): void
     {
         $setRepository = self::getService(SetRepository::class);
-        $sets = $setRepository->findBy(["code" => "RA01"]);
-        if (empty($sets) === TRUE) {
-            throw new EntityNotFoundException("Set with coe 'RA01' not found, maybe you forgot to run the Import before testing ??");
-        }
+        $set = $setRepository->findInfo($setRepository->findOneBy(["name" => CardTestFixtures::SET_NAME])->getId());
         [
             "error" => $error,
             "set" => $setInfo
-        ] = $this->service->getInfo($sets[0]);
+        ] = $this->service->getInfo($set);
         $this->assertEmpty($error);
-        $this->assertSame($sets[0]->getId(), $setInfo["id"]);
+        $this->assertSame($set->getId(), $setInfo["id"]);
+        $this->assertNotEmpty($setInfo["prints"]);
     }
 }

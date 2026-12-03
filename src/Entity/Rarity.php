@@ -3,16 +3,13 @@
 namespace App\Entity;
 
 use App\Repository\RarityRepository;
-use Doctrine\Common\Collections\ArrayCollection;
-use Doctrine\Common\Collections\Collection;
-use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Gedmo\Timestampable\Traits\TimestampableEntity;
 use Symfony\Component\Serializer\Annotation\Groups;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
-    description: "Rarity of the Card."
+    description: "Rarity of a Print."
 )]
 #[ORM\Entity(repositoryClass: RarityRepository::class)]
 class Rarity
@@ -23,30 +20,23 @@ class Rarity
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(["card_info", "set_info", "search_card", "collection_info"])]
+    #[Groups(["card_info", "set_info", "search_card", "rarity_list"])]
     private ?int $id = null;
 
-    #[OA\Property(description: "Name of the Rarity", type: "string", nullable: false)]
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["card_info", "set_info", "search_card", "collection_info"])]
+    #[OA\Property(description: "Name of the Rarity", type: "string", maxLength: 255, nullable: false)]
+    #[ORM\Column(length: 255)]
+    #[Groups(["card_info", "set_info", "search_card", "rarity_list"])]
     private ?string $name = null;
 
-    #[OA\Property(description: "Slugify name of the Rarity", type: "string", nullable: false)]
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["card_info", "set_info", "search_card", "collection_info"])]
+    #[OA\Property(description: "Slugify name of the Rarity", type: "string", maxLength: 255, nullable: false)]
+    #[ORM\Column(length: 255, unique: true)]
+    #[Groups(["card_info", "set_info", "search_card", "rarity_list"])]
     private ?string $slugName = null;
 
-    #[ORM\ManyToMany(
-        targetEntity: CardSet::class,
-        mappedBy: 'rarities',
-        cascade: ['persist']
-    )]
-    private Collection $cardSets;
-
-    public function __construct()
-    {
-        $this->cardSets = new ArrayCollection();
-    }
+    #[OA\Property(description: "Short code of the Rarity, like (UR)", type: "string", maxLength: 20, nullable: true)]
+    #[ORM\Column(length: 20, nullable: true)]
+    #[Groups(["card_info", "set_info", "search_card", "rarity_list"])]
+    private ?string $code = null;
 
     public function getId(): ?int
     {
@@ -77,29 +67,14 @@ class Rarity
         return $this;
     }
 
-    /**
-     * @return Collection<int, CardSet>
-     */
-    public function getCardSets(): Collection
+    public function getCode(): ?string
     {
-        return $this->cardSets;
+        return $this->code;
     }
 
-    public function addCardSet(CardSet $cardSet): static
+    public function setCode(?string $code): static
     {
-        if (!$this->cardSets->contains($cardSet)) {
-            $this->cardSets->add($cardSet);
-            $cardSet->addRarity($this);
-        }
-
-        return $this;
-    }
-
-    public function removeCardSet(CardSet $cardSet): static
-    {
-        if ($this->cardSets->removeElement($cardSet)) {
-            $cardSet->removeRarity($this);
-        }
+        $this->code = $code;
 
         return $this;
     }

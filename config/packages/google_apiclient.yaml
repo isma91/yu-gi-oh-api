@@ -1,6 +1,8 @@
 services:
     Google\Client:
         class: Google\Client
+        # built on first use only, a missing auth file must not break every console command
+        lazy: true
         calls:
             # Authentication with "API key"
             - [setDeveloperKey, ['%env(GOOGLE_API_KEY)%']]

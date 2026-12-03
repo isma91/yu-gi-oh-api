@@ -85,23 +85,34 @@ class UserController extends CustomAbstractController
         return $this->sendSuccess("Login successfully", $data);
     }
 
-    /**
-     * @param Request $request
-     * @param UserService $userService
-     * @return JsonResponse
-     */
-    #[Route("/refresh-login", name: "_refresh_login", methods: ["GET"])]
+    #[OA\RequestBody(
+        required: true,
+        content: new OA\MediaType(
+            mediaType: "multipart/form-data",
+            schema: new OA\Schema(
+                required: ["refreshToken"],
+                properties: [new OA\Property(property: "refreshToken", type: "string")]
+            )
+        )
+    )]
+    #[Route("/refresh-login", name: "_refresh_login", methods: ["POST"])]
     public function refreshLogin(Request $request, UserService $userService): JsonResponse
     {
-        $jwt = $this->getJwt($request);
+        [
+            "error" => $error,
+            "parameter" => $parameter
+        ] = $this->checkRequestParameter($request, ["refreshToken" => "string"], FALSE);
+        if ($error !== "") {
+            return $this->sendError($error);
+        }
         [
             "error" => $error,
             "errorDebug" => $errorDebug,
             "user" => $userInfo
-        ] = $userService->loginFromJwt($jwt);
+        ] = $userService->refreshLogin($parameter["refreshToken"]);
         $data = ["userInfo" => $userInfo];
         if ($error !== "") {
-            return $this->sendError($error, $errorDebug, $data);
+            return $this->sendError($error, $errorDebug, $data, SymfonyResponse::HTTP_UNAUTHORIZED);
         }
         return $this->sendSuccess("User login successfully refreshed", $data);
     }

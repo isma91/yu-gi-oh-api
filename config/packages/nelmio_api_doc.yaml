@@ -161,59 +161,18 @@ nelmio_api_doc:
             - { alias: ArchetypeList, type: App\Entity\Archetype, groups: ["archetype_list"] }
             - { alias: CardAttributeList, type: App\Entity\CardAttribute, groups: ["card_attribute_list"] }
             - { alias: CategoryWithSubCategoryList, type: App\Entity\Category, groups: ["category_list"] }
-            - { alias: PropertyTypeWithPropertyList, type: App\Entity\PropertyType, groups: ["property_type_list"] }
-            - { alias: SubPropertyTypeWithSubPropertyList, type: App\Entity\SubPropertyType, groups: ["sub_property_type_list"] }
             - { alias: SubTypeList, type: App\Entity\SubType, groups: ["sub_type_list"] }
             - { alias: TypeList, type: App\Entity\Type, groups: ["type_list"] }
+            - { alias: LinkArrowList, type: App\Entity\LinkArrow, groups: ["link_arrow_list"] }
+            - { alias: FormatList, type: App\Entity\Format, groups: ["format_list"] }
+            - { alias: RarityList, type: App\Entity\Rarity, groups: ["rarity_list"] }
             - { alias: SearchCardList, type: App\Entity\Card, groups: ["search_card"] }
-            - { alias: SearchCardCardSet, type: App\Entity\CardSet, groups: ["search_card"] }
-            - { alias: SearchCardCardSetSet, type: App\Entity\Set, groups: ["search_card"] }
-            - { alias: SearchCardCardSetRarity, type: App\Entity\Rarity, groups: ["search_card"] }
-            - { alias: SearchCardCardAttribute, type: App\Entity\CardAttribute, groups: ["search_card"] }
-            - { alias: SearchCardProperty, type: App\Entity\Property, groups: ["search_card"] }
-            - { alias: SearchCardPropertyType, type: App\Entity\PropertyType, groups: ["search_card"] }
-            - { alias: SearchCardCardPicture, type: App\Entity\CardPicture, groups: ["search_card"] }
-            - { alias: SearchCardCategory, type: App\Entity\Category, groups: ["search_card"] }
-            - { alias: SearchCardType, type: App\Entity\Type, groups: ["search_card"] }
-            - { alias: SearchCardSubType, type: App\Entity\SubType, groups: ["search_card"] }
-            - { alias: SearchCardSubProperty, type: App\Entity\SubProperty, groups: ["search_card"] }
-            - { alias: SearchCardSubPropertyType, type: App\Entity\SubPropertyType, groups: ["search_card"] }
-            - { alias: SearchCardSubCategory, type: App\Entity\SubCategory, groups: ["search_card"] }
             - { alias: CardInfo, type: App\Entity\Card, groups: ["card_info"] }
-            - { alias: CardInfoAttribute, type: App\Entity\CardAttribute, groups: ["card_info"] }
-            - { alias: CardInfoProperty, type: App\Entity\Property, groups: ["card_info"] }
-            - { alias: CardInfoPropertyType, type: App\Entity\PropertyType, groups: ["card_info"] }
-            - { alias: CardInfoCategory, type: App\Entity\Category, groups: ["card_info"] }
-            - { alias: CardInfoCardPicture, type: App\Entity\CardPicture, groups: ["card_info"] }
-            - { alias: CardInfoType, type: App\Entity\Type, groups: ["card_info"] }
-            - { alias: CardInfoSubType, type: App\Entity\SubType, groups: ["card_info"] }
-            - { alias: CardInfoArchetype, type: App\Entity\Archetype, groups: ["card_info"] }
-            - { alias: CardInfoCardSet, type: App\Entity\CardSet, groups: ["card_info"] }
-            - { alias: CardInfoCardSetSet, type: App\Entity\Set, groups: ["card_info"] }
-            - { alias: CardInfoCardSetRarity, type: App\Entity\Rarity, groups: ["card_info"] }
-            - { alias: CardInfoSubProperty, type: App\Entity\SubProperty, groups: ["card_info"] }
-            - { alias: CardInfoSubPropertyType, type: App\Entity\SubPropertyType, groups: ["card_info"] }
-            - { alias: CardInfoSubCategory, type: App\Entity\SubCategory, groups: ["card_info"] }
-            - { alias: DeckUserList, type: App\Entity\Deck, groups: ["deck_user_list"] }
-            - { alias: DeckInfo, type: App\Entity\Deck, groups: ["deck_info"] }
-            - { alias: DeckInfoCardMainDeck, type: App\Entity\CardMainDeck, groups: ["deck_info", "card_info"] }
-            - { alias: DeckInfoCardExtraDeck, type: App\Entity\CardExtraDeck, groups: ["deck_info", "card_info"] }
-            - { alias: DeckInfoCardSideDeck, type: App\Entity\CardSideDeck, groups: ["deck_info", "card_info"] }
+            - { alias: CardRandomInfo, type: App\Entity\Card, groups: ["card_random_info"] }
             - { alias: SetSearchList, type: App\Entity\Set, groups: ["set_search"] }
             - { alias: SetInfo, type: App\Entity\Set, groups: ["set_info"] }
-            - { alias: SetInfoCardSet, type: App\Entity\CardSet, groups: ["set_info"] }
-            - { alias: SetInfoCardSetRarity, type: App\Entity\Rarity, groups: ["set_info"] }
-            - { alias: CardRandomInfo, type: App\Entity\Card, groups: ["card_random_info"] }
             - { alias: UserBasicInfo, type: App\Entity\User, groups: ["user_basic_info"] }
-            - { alias: UserBasicDeckInfo, type: App\Entity\Deck, groups: ["user_basic_info"] }
-            - { alias: UserBasicCardCollectionInfo, type: App\Entity\CardCollection, groups: ["user_basic_info"] }
             - { alias: CountryList, type: App\Entity\Country, groups: ["country_list"] }
-            - { alias: CardCollectionUserList, type: App\Entity\CardCollection, groups: ["collection_user_list"] }
-            - { alias: CardCollectionInfo, type: App\Entity\CardCollection, groups: ["collection_info"] }
-            - { alias: CardCollectionInfoCardCardCollection, type: App\Entity\CardCardCollection, groups: ["collection_info"] }
-            - { alias: CardCollectionInfoCardCardCollectionSet, type: App\Entity\Set, groups: ["collection_info"] }
-            - { alias: CardCollectionInfoCardCardCollectionRarity, type: App\Entity\Rarity, groups: ["collection_info"] }
-            - { alias: CardCollectionInfoCardCardCollectionCardPicture, type: App\Entity\CardPicture, groups: ["collection_info"] }
     areas: # to filter documented areas
         default:
             disable_default_routes: true

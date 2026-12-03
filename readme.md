@@ -17,46 +17,28 @@ Run `php bin/console doctrine:schema:update --force --complete` to create all ta
 
 Change `$username` and `$password` values in `src/DataFixtures/User.php`
 
-Finally, run `php bin/console doctrine:fixtures:load --append` to have some basic needed data with an Admin ready to use.
+Finally, run `php bin/console doctrine:fixtures:load --append --group=user --group=country` to have an Admin ready to use and the countries. Card categories, types, etc. are created by the import.
 
 Be aware that we also have fixtures for testing purposes called `UserTestFixtures`.
 Delete these two users in your database or rename the file by adding `.old` to the filename to prevent them from being loaded by doctrine.
 
-### Get all Cards first time
+### Card import
 
-We're going to use the `app:import` command to get all Sets and Cards with their information. However,
-we need to import the data in chunks to avoid server overload when importing all Cards and Sets for the first time
-(approximately 13k Cards & 1k Sets).
+`php bin/console app:import [--limit=N]` imports or updates every card (Skill cards excluded), nothing is stored on disk but the pictures:
+- [YGOPRODeck](https://ygoprodeck.com/api-guide/): structure, stats, sets, rarities, english prints, pictures.
+  Read page by page (200 cards, 1 s between calls) only when its database version changed, the position is saved in `database_ygo`.
+- [YGOResources](https://db.ygoresources.com/): official french/english texts and french prints, keyed by Konami id.
+  Called only for a card never synced, in failure, or reported as changed by their manifest.
 
-So, we're going to launch the import multiple times with slices of 5K cards each to avoid server overload:
+Each card has a `card_import_state`: hash of its YGOPRODeck data (an unchanged card is not written), version where it was seen
+(cards not seen in a complete pass get `removedAt`), technical failures to retry (picture, YGOResources).
+Translations and prints keep their source, YGOPRODeck never overwrites the french text of YGOResources.
+Missing data which should exist for the kind of card (pendulum text of a pendulum, ATK of a monster...) is reported as an anomaly.
 
-`php bin/console app:import --limit=5000 --no-dbygo-update`
+`--limit` is the max number of new, changed or retried cards in one run, the first import is done in slices
+(`--limit=100` once to check, then `--limit=1000` with a pause between runs).
+Each processed card is logged in `var/log/<date>_import.txt`, a summary is sent to Telegram in production.
 
-In my case, 2 iterations are more than enough. For subsequent imports, we won't face issues with too many new entities.
-
-### OCG to TCG Card Converter
-
-The `app:ocg-tcg-converter` command allows you to convert OCG (Oriental Card Game) cards to their TCG (Trading Card Game) equivalents. This process:
-1. Identifies OCG cards in the database
-2. Finds their TCG equivalents
-3. Replaces all references to the OCG card with the TCG version
-4. Removes the OCG card data
-
-For the first run, it's recommended to process cards in batches to avoid overloading your server, similar to the initial card import. Each card processed will have its `isMaybeOCG` flag set to `false` if it's not an OCG card, ensuring it won't be processed again in future runs.
-
-To run the converter with a limit:
-```
-php bin/console app:ocg-tcg-converter --limit=200
-```
-
-Run this multiple times with appropriate limits until you've processed the majority of your cards. After this initial processing, subsequent cron job executions will be much faster as they'll only need to check newly added cards.
-
-You can also check a specific card by its YGO ID:
-```
-php bin/console app:ocg-tcg-converter --idYGO=12345
-```
-
-This progressive approach helps maintain a clean database focused on TCG cards which are more relevant for most users, while ensuring efficient resource usage over time.
 ### Set Google JSON Auth file for the Backup
 
 You can use the Backup functionality in the `src/Command` folder, but you need to have a Gmail account with Google Drive access.
@@ -118,23 +100,42 @@ Use the `cron.txt` file to help you with the implementation of various tasks suc
 
 The documentation is available at the `/swagger` route.
 
-## UserToken
+## Search
 
-### What is it
+- `GET /search/filters`: every filterable value (categories with sub categories, types, sub types, attributes, link arrows,
+  archetypes, formats, rarities, sets, print languages) and the min/max of the numeric and date fields.
+- `POST /search/card`: `text` (french or english name, `searchDescription=1` to search in the texts too), id lists separated by commas
+  (`category`, `subCategory`, `type`, `attribute`, `subType`, `archetype`, `linkArrow`, `format`, `set`, `rarity`), `printLanguage`,
+  `<field>Min` / `<field>Max` for atk, def, level, rank, linkRating, pendulumScale, tcgReleaseDate, ocgReleaseDate,
+  `isEffect`, `isPendulum`, `isAtkUnknown`, `isDefUnknown` (0 or 1), `sort` like `atk:desc,name:asc` (`sortLanguage` en or fr), `page`, `limit` (max 100).
+  Several values of a filter match any of them (all of them with `subTypeAll`, `archetypeAll`, `linkArrowAll`, `formatAll` = 1),
+  different filters must all match. Empty values are always sorted last, without sort a text search is sorted by relevance.
+- `POST /search/set`, `POST /search/deck-current-user`, `POST /search/card-collection-current-user`.
 
-The `UserToken` entity serves multiple purposes.
+## Deck and collection
 
-It stores the unique token that the user is going to use for this specific session (or in many cases, device like laptop, smartphone, etc.).
+- `/deck/create`, `/deck/info/{uuid}`, `/deck/edit/{uuid}` (the whole deck is replaced), `/deck/delete/{uuid}`.
+  `cards[i][card]` card uuid, `cards[i][zone]` main-deck / extra-deck / side-deck, `cards[i][quantity]`, `cards[i][picture]` artwork uuid.
+  A deck breaking the rules is saved, `validation.errors` gives the reasons (codes for the front): `MAIN_DECK_TOO_SMALL`,
+  `MAIN_DECK_TOO_BIG`, `EXTRA_DECK_TOO_BIG`, `SIDE_DECK_TOO_BIG`, `TOO_MANY_COPIES` (sizes and copies from the `.env`).
+- `/card-collection/...` same routes, `cards[i][print]` print id (optional when unknown), `cards[i][quantity]`,
+  `cards[i][condition]` (mint, near-mint, excellent, good, light-played, played, poor), `cards[i][edition]` (1st-edition, unlimited, limited).
+- Visible by the owner, an admin, or anyone when public; only the owner can edit or delete.
 
-It also stores multiple `UserTracking` entities.
+## Authentication
+
+Login (`POST /user/login`) returns a JWT valid 15 minutes and a refresh token valid 7 days.
+
+- The JWT only carries its id (`jti`) and its dates. Each request checks its signature and expiration, then its `UserToken`
+  row and the user in one query: the role always comes from the database, a revoked token is rejected at once.
+- The refresh token is random, stored hashed and usable once: `POST /user/refresh-login` with `refreshToken` deletes the row,
+  which revokes the previous JWT, and returns a new JWT and refresh token for the same `sessionUuid`.
+- Logout and token revocation delete the row, a password change deletes the other sessions of the user.
 
 ### UserTracking
 
-This entity captures information from the server such as IP address, user-agent, accepted encoding/language, geolocation (with the help of MaxMind, see below), etc.
-
-We collect all this to create a fingerprint, which can be used in the future to target ban users who demonstrate malicious behavior.
-
-If you want to know more, check the method `_refreshTokenAndJWT` in `src/Service/Tool/User/Auth.php`.
+Written at login and refresh only, when the ip or the browser of the session changed: IP address, user-agent, accepted
+encoding/language, geolocation (with the help of MaxMind, see below). See `src/Service/Tool/UserTracking/Entity.php`.
 
 ### MaxMind
 
@@ -164,20 +165,18 @@ Be aware that this package is only required in the dev environment, not in produ
 
 ### Initialization
 
-If you want to test the project, you must create a `.env.test` file as a copy of your `.env` file,
-but you need to change the `DATABASE_URL` value. Usually, use the same database name but with the suffix `-test`.
+Tests use their own database: the test environment adds the `_test` suffix to the database name, the dev database is never touched.
+The test environment does not read `.env.local`, put your `DATABASE_URL` in a `.env.test.local` file (ignored by git), then:
 
-We need to clone the current database (with data) to another; we can do it with the mysqldump command:
-`mysqldump --host=127.0.0.1 --port=3306 --user=DB_USER --password=DB_PASSWORD yu-gi-oh-api | mysql -u DB_USER -p yu-gi-oh-api-test`.
+```
+php bin/console doctrine:database:create --env=test --if-not-exists
+php bin/console doctrine:migrations:migrate --env=test -n
+php bin/console doctrine:fixtures:load --env=test -n --group=user-test --group=country --group=card-test
+```
 
-Launch the `UserTestFixtures` to have a user and an admin for testing purposes with the command:
-`php bin/console doctrine:fixtures:load --group=user-test --env=test --append`.
+`card-test` creates a few cards of each kind (normal, pendulum, link, tuner, spell, token) with the real import services,
+no import or network call is needed.
 
 ### Run Tests
 
-After that, all you need to do is run the command `php bin/phpunit <directory> --process-isolation` at the root of the project,
-where `<directory>` can be `test/Controller`, `test/Entity`, or `test/Service`.
-
-Be aware that some tests WILL fail if you try to run them individually because they have dependencies. Run `php bin/phpunit --list-groups` to find them.
-
-You can also run `php bin/phpunit --process-isolation` to run all tests at once.
+`php bin/phpunit`, or a directory / file / `--filter`: the tests do not depend on each other.

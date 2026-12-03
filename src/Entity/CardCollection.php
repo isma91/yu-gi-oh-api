@@ -9,68 +9,85 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Gedmo\Timestampable\Traits\TimestampableEntity;
 use Symfony\Component\Serializer\Annotation\Groups;
-use OpenApi\Attributes as OA;
+use Symfony\Component\Uid\Uuid;
 
-#[OA\Schema(
-    description: "A Collection is a list of Card with more specific information."
-)]
+/**
+ * Physical cards owned by a user, by print (code, rarity, language) when it is known
+ */
 #[ORM\Entity(repositoryClass: CardCollectionRepository::class)]
 class CardCollection
 {
     use TimestampableEntity;
-    #[OA\Property(description: "Internal unique identifier of the Collection", type: "integer", nullable: false)]
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(["collection_info", "user_basic_info", "collection_user_list"])]
     private ?int $id = null;
 
-    #[OA\Property(description: "Name of the Collection", type: "string", nullable: false)]
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["collection_info", "user_basic_info", "collection_user_list"])]
-    private ?string $name = null;
-
-    #[OA\Property(description: "Slugify name of the Deck", type: "string", nullable: false)]
-    #[ORM\Column(type: Types::TEXT)]
-    #[Groups(["collection_info", "user_basic_info", "collection_user_list"])]
-    private ?string $slugName = null;
-
-    #[OA\Property(description: "If we authorize other user to see the Collection", type: "boolean", nullable: false)]
-    #[ORM\Column]
-    #[Groups(["collection_info", "user_basic_info", "collection_user_list"])]
-    private ?bool $isPublic = null;
+    #[ORM\Column(type: 'uuid', unique: true)]
+    #[Groups(["card_collection_info", "card_collection_list"])]
+    private ?Uuid $uuid = null;
 
     #[ORM\ManyToOne]
-    private ?CardPicture $artwork = null;
-
-    #[OA\Property(
-        property: "cardCardCollections",
-        description: "Card of the Collection",
-        type: "array",
-        items: new OA\Items(ref: "#/components/schemas/CardCollectionInfoCardCardCollection"),
-        nullable: false
-    )]
-    #[ORM\OneToMany(
-        mappedBy: 'cardCollection',
-        targetEntity: CardCardCollection::class,
-        cascade: ['persist', 'remove']
-    )]
-    #[Groups(["collection_info"])]
-    private Collection $cardCardCollections;
-
-    #[ORM\ManyToOne(inversedBy: 'cardCollections')]
-    #[ORM\JoinColumn(nullable: false)]
-    #[Groups(["collection_user_list", "collection_info"])]
+    #[ORM\JoinColumn(nullable: false, onDelete: "CASCADE")]
     private ?User $user = null;
+
+    #[ORM\Column(length: 255)]
+    #[Groups(["card_collection_info", "card_collection_list"])]
+    private ?string $name = null;
+
+    #[ORM\Column(length: 255)]
+    private ?string $slugName = null;
+
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    #[Groups(["card_collection_info"])]
+    private ?string $description = null;
+
+    #[ORM\Column(options: ["default" => false])]
+    #[Groups(["card_collection_info", "card_collection_list"])]
+    private bool $isPublic = false;
+
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: "SET NULL")]
+    #[Groups(["card_collection_info", "card_collection_list"])]
+    private ?CardPicture $picture = null;
+
+    #[ORM\OneToMany(mappedBy: 'cardCollection', targetEntity: CardCollectionItem::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[Groups(["card_collection_info"])]
+    private Collection $items;
 
     public function __construct()
     {
-        $this->cardCardCollections = new ArrayCollection();
+        $this->uuid = Uuid::v7();
+        $this->items = new ArrayCollection();
     }
 
     public function getId(): ?int
     {
         return $this->id;
+    }
+
+    public function getUuid(): ?Uuid
+    {
+        return $this->uuid;
+    }
+
+    public function getUser(): ?User
+    {
+        return $this->user;
+    }
+
+    public function setUser(User $user): static
+    {
+        $this->user = $user;
+
+        return $this;
+    }
+
+    #[Groups(["card_collection_info", "card_collection_list"])]
+    public function getUsername(): ?string
+    {
+        return $this->user?->getUsername();
     }
 
     public function getName(): ?string
@@ -97,7 +114,19 @@ class CardCollection
         return $this;
     }
 
-    public function isIsPublic(): ?bool
+    public function getDescription(): ?string
+    {
+        return $this->description;
+    }
+
+    public function setDescription(?string $description): static
+    {
+        $this->description = $description;
+
+        return $this;
+    }
+
+    public function isPublic(): bool
     {
         return $this->isPublic;
     }
@@ -109,93 +138,52 @@ class CardCollection
         return $this;
     }
 
-    #[OA\Property(
-        property: "artworkCardId",
-        description: "Id of the CardPicture",
-        type: "integer",
-        nullable: true
-    )]
-    #[Groups(["collection_info"])]
-    public function getArtworkId(): ?int
+    public function getPicture(): ?CardPicture
     {
-        return $this->artwork?->getId();
+        return $this->picture;
     }
 
-    #[OA\Property(
-        property: "artworkUrl",
-        description: "URL for the Collection Artwork",
-        type: "string",
-        nullable: true
-    )]
-    #[Groups(["collection_info", "user_basic_info", "collection_user_list"])]
-    public function getArtworkUrl(): ?string
+    public function setPicture(?CardPicture $picture): static
     {
-        return $this->artwork?->getArtworkUrl();
-    }
-
-    public function getArtwork(): ?CardPicture
-    {
-        return $this->artwork;
-    }
-
-    public function setArtwork(?CardPicture $artwork): static
-    {
-        $this->artwork = $artwork;
+        $this->picture = $picture;
 
         return $this;
-    }
-
-    #[OA\Property(
-        property: "cardCardCollectionNumber",
-        description: "Number of card in the Collection",
-        type: "integer",
-        nullable: false
-    )]
-    #[Groups(["collection_info", "user_basic_info", "collection_user_list"])]
-    public function getCardCardCollectionNumber(): int
-    {
-        return $this->cardCardCollections->count();
     }
 
     /**
-     * @return Collection<int, CardCardCollection>
+     * @return Collection<int, CardCollectionItem>
      */
-    public function getCardCardCollections(): Collection
+    public function getItems(): Collection
     {
-        return $this->cardCardCollections;
+        return $this->items;
     }
 
-    public function addCardCardCollection(CardCardCollection $cardCardCollection): static
+    public function addItem(CardCollectionItem $item): static
     {
-        if (!$this->cardCardCollections->contains($cardCardCollection)) {
-            $this->cardCardCollections->add($cardCardCollection);
-            $cardCardCollection->setCardCollection($this);
+        if (!$this->items->contains($item)) {
+            $this->items->add($item);
+            $item->setCardCollection($this);
         }
 
         return $this;
     }
 
-    public function removeCardCardCollection(CardCardCollection $cardCardCollection): static
+    public function removeItem(CardCollectionItem $item): static
     {
-        if ($this->cardCardCollections->removeElement($cardCardCollection)) {
-            // set the owning side to null (unless already changed)
-            if ($cardCardCollection->getCardCollection() === $this) {
-                $cardCardCollection->setCardCollection(null);
-            }
-        }
+        $this->items->removeElement($item);
 
         return $this;
     }
 
-    public function getUser(): ?User
+    #[Groups(["card_collection_info", "card_collection_list"])]
+    public function getCreatedAt(): ?\DateTime
     {
-        return $this->user;
+        return $this->createdAt;
     }
 
-    public function setUser(?User $user): static
+    #[Groups(["card_collection_info", "card_collection_list"])]
+    public function getUpdatedAt(): ?\DateTime
     {
-        $this->user = $user;
-
-        return $this;
+        return $this->updatedAt;
     }
 }

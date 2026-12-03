@@ -2,14 +2,13 @@
 
 namespace App\Security;
 
-use App\Repository\UserRepository;
 use App\Service\Tool\User\Auth as UserAuthService;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
-use Symfony\Component\Security\Core\Exception\UserNotFoundException;
+use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationException;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Http\Authenticator\AbstractAuthenticator;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
@@ -18,16 +17,15 @@ use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPasspor
 
 class JWTAuthenticator extends AbstractAuthenticator
 {
+    private const ROUTES_WITHOUT_JWT = ["/user/login", "/user/refresh-login"];
+
     private UserAuthService $userAuthService;
-    private UserRepository $userRepository;
 
     public function __construct(
-        UserAuthService $userAuthService,
-        UserRepository $userRepository
+        UserAuthService $userAuthService
     )
     {
         $this->userAuthService = $userAuthService;
-        $this->userRepository = $userRepository;
     }
 
     /**
@@ -39,7 +37,8 @@ class JWTAuthenticator extends AbstractAuthenticator
      */
     public function supports(Request $request): bool
     {
-        return $request->headers->has('Authorization');
+        return $request->headers->has('Authorization')
+            && in_array($request->getPathInfo(), self::ROUTES_WITHOUT_JWT, TRUE) === FALSE;
     }
 
     /**
@@ -65,13 +64,7 @@ class JWTAuthenticator extends AbstractAuthenticator
      */
     public function onAuthenticationFailure(Request $request, AuthenticationException $exception): JsonResponse
     {
-        return new JsonResponse(
-            [
-                "error" => $exception->getMessage(),
-                "code" => $exception->getCode()
-            ],
-            Response::HTTP_UNAUTHORIZED
-        );
+        return new JsonResponse(["error" => $exception->getMessageKey()], Response::HTTP_UNAUTHORIZED);
     }
 
     /**
@@ -94,42 +87,16 @@ class JWTAuthenticator extends AbstractAuthenticator
      * @param Request $request
      * @return Passport
      */
+    /**
+     * The client only gets a generic message, a JWT can be invalid for many reasons we do not want to tell
+     */
     public function authenticate(Request $request): Passport
     {
-        try {
-            $bearer = $request->headers->get('Authorization');
-            $credentials = str_replace('Bearer ', '', $bearer);
-            [
-                "user" => $userEntity,
-                "userToken" => $userToken
-            ] = $this->userAuthService->checkJWT($credentials, TRUE);
-            if ($userEntity === NULL) {
-                throw new UserNotFoundException("");
-            }
-            $userBadge = new UserBadge(
-                $userEntity->getUserIdentifier(),
-                function (string $userIdentifier): ?UserInterface
-                {
-                    return $this->userRepository->findOneBy(['username' => $userIdentifier]);
-                }
-            );
-            $user = $userBadge->getUser();
-            if ($user->getDeletedAt() !== NULL) {
-                throw new AuthenticationException(
-                    "User deleted, please contact us for more information.",
-                    Response::HTTP_UNAUTHORIZED
-                );
-            }
-            $this->userAuthService->extendUserTokenAndCreateUserTracking($userToken);
-            return new SelfValidatingPassport($userBadge);
-        } catch (\Exception $e) {
-            $message = $e->getMessage();
-            $code = $e->getCode();
-            if ($e instanceof  UserNotFoundException) {
-                $message = "User not found.";
-                $code = Response::HTTP_UNAUTHORIZED;
-            }
-            throw new AuthenticationException($message, $code);
+        $jwt = str_replace('Bearer ', '', (string)$request->headers->get('Authorization'));
+        ["user" => $userEntity] = $this->userAuthService->checkJWT($jwt);
+        if ($userEntity === NULL) {
+            throw new CustomUserMessageAuthenticationException("Invalid or expired token.");
         }
+        return new SelfValidatingPassport(new UserBadge($userEntity->getUserIdentifier(), fn(): UserInterface => $userEntity));
     }
 }

@@ -21,6 +21,18 @@ class CategoryRepository extends ServiceEntityRepository
         parent::__construct($registry, Category::class);
     }
 
+    /**
+     * @return Category[]
+     */
+    public function findAllWithSubCategories(): array
+    {
+        return $this->createQueryBuilder("c")
+            ->addSelect("sc")
+            ->leftJoin("c.subCategories", "sc")
+            ->getQuery()
+            ->getResult();
+    }
+
     //    /**
     //     * @return Category[] Returns an array of Category objects
     //     */

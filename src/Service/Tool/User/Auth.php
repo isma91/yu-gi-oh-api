@@ -4,199 +4,96 @@ namespace App\Service\Tool\User;
 
 use App\Entity\User as UserEntity;
 use App\Entity\UserToken as UserTokenEntity;
-use App\Entity\UserTracking as UserTrackingEntity;
-use App\Service\Tool\User\ORM as UserORMService;
 use App\Service\Tool\UserToken\ORM as UserTokenORMService;
 use App\Service\Tool\UserTracking\Entity as UserTrackingEntityService;
 use DateTime;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
 use JsonException;
-use RuntimeException;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Uid\Uuid;
+use Throwable;
 
+/**
+ * Short JWT (identified by its jti) and one-shot refresh token, both bound to a UserToken row:
+ * the JWT is accepted only while its row exists, a refresh deletes the row and creates a new one.
+ */
 class Auth
 {
+    private const ACCESS_TOKEN_DURATION = "+15 minutes";
+    private const REFRESH_TOKEN_DURATION = "+7 days";
+
     private ParameterBagInterface $param;
     private UserPasswordHasherInterface $userPasswordHasher;
-    private UserORMService $userORMService;
     private UserTokenORMService $userTokenORMService;
     private UserTrackingEntityService $userTrackingEntityService;
-    private string $userTokenDuration = "+3 days";
+    private array $checkedJwt = [];
 
     public function __construct(
         ParameterBagInterface $param,
         UserPasswordHasherInterface $userPasswordHasher,
-        UserORMService $userORMService,
         UserTokenORMService $userTokenORMService,
         UserTrackingEntityService $userTrackingEntityService
     )
     {
         $this->param = $param;
         $this->userPasswordHasher = $userPasswordHasher;
-        $this->userORMService = $userORMService;
         $this->userTokenORMService = $userTokenORMService;
         $this->userTrackingEntityService = $userTrackingEntityService;
     }
 
-    /**
-     * @param UserEntity $user
-     * @param string $password
-     * @return bool
-     */
     public function checkUserPasswordValid(UserEntity $user, string $password): bool
     {
         return $this->userPasswordHasher->isPasswordValid($user, $password);
     }
 
     /**
-     * Create a UserToken entity
-     * @param UserEntity $user
-     * @return UserTokenEntity
-     * @throws JsonException
-     */
-    private function _generateUserToken(UserEntity $user): UserTokenEntity
-    {
-        $userIdentifier = $user->getUserIdentifier();
-        $userTokenEntity = new UserTokenEntity();
-        $token = md5(uniqid($userIdentifier, TRUE));
-        $expDatetime = new DateTime();
-        $expDatetime->modify($this->userTokenDuration);
-        return $userTokenEntity->setToken($token)
-            ->setExpiratedAt($expDatetime)
-            ->setUser($user)
-            ->setCreatedAt(new DateTime())
-            ->setUpdatedAt(new DateTime());
-    }
-
-    /**
-     * @return array["algo" => string, "secret" => string]
-     */
-    private function _getJWTParam(): array
-    {
-        return [
-            "algo" => $this->param->get("JWT_ALGO"),
-            "secret" => $this->param->get("JWT_SECRET"),
-        ];
-    }
-
-    /**
-     * Create a JWT with date who's going to be active and an expiration date
-     * @param UserTokenEntity $userTokenEntity
-     * @return string
-     */
-    private function _generateJWT(UserTokenEntity $userTokenEntity): string
-    {
-        $user = $userTokenEntity->getUser();
-        $userTokenCreatedAt = $userTokenEntity->getCreatedAt();
-        $userTokenExpiratedAt = $userTokenEntity->getExpiratedAt();
-        if ($user === NULL) {
-            throw new RuntimeException("User not found in UserToken.");
-        }
-        if ($userTokenCreatedAt === NULL || $userTokenExpiratedAt === NULL) {
-            throw new RuntimeException("UserToken don't have some mandatory date.");
-        }
-        $userIdentifier = $user->getUserIdentifier();
-        $payload = [
-            "username" => $userIdentifier,
-            "token" => $userTokenEntity->getToken()
-        ];
-        [
-            "algo" =>  $JWT_ALGO,
-            "secret" =>  $JWT_SECRET,
-        ] = $this->_getJWTParam();
-        return JWT::encode($payload, $JWT_SECRET, $JWT_ALGO);
-    }
-
-    /**
-     * @param UserEntity $user
-     * @return string
-     * @throws JsonException
-     */
-    private function _refreshTokenAndJWT(UserEntity $user): string
-    {
-        $userToken = $this->_generateUserToken($user);
-        $userTracking = $this->userTrackingEntityService->createEntity();
-        $jwt = $this->_generateJWT($userToken);
-        $userToken->addUserTracking($userTracking);
-        $userTracking->setUserToken($userToken);
-        $user->addUserToken($userToken);
-        $this->userORMService->persist($user);
-        $this->userORMService->persist($userToken);
-        $this->userORMService->persist($userTracking);
-        $this->userORMService->flush();
-        return $jwt;
-    }
-
-    /**
-     * @param UserEntity $user
-     * @return array[
-     * "jwt" => string,
-     * "role" => string,
-     * ]
+     * @return array{jwt: string, refreshToken: string, role: string}
      * @throws JsonException
      */
     public function loginAndGetInfo(UserEntity $user): array
     {
-        $jwt = $this->_refreshTokenAndJWT($user);
-        $roleFrontName = $this->getRoleFrontName($user);
-        return ["jwt" => $jwt, "role" => $roleFrontName];
+        $this->userTokenORMService->deleteExpired();
+        return [...$this->_createTokens($user, Uuid::v7()), "role" => $this->getRoleFrontName($user)];
     }
 
     /**
-     * @param UserEntity $user
-     * @return string
+     * One-shot: the row of the refresh token is deleted, which also revokes its JWT
+     * @return array{user: UserEntity, jwt: string, refreshToken: string, role: string}|null
+     * @throws JsonException
      */
-    public function getRoleFrontName(UserEntity $user): string
+    public function refresh(#[\SensitiveParameter] string $refreshToken): ?array
     {
-        $userMaxRole = $this->getMaxRole($user->getRoles());
-        return $this->param->get($userMaxRole);
+        $userToken = $this->userTokenORMService->findValidByRefreshTokenHash($this->_hash($refreshToken));
+        if ($userToken === NULL) {
+            return NULL;
+        }
+        $user = $userToken->getUser();
+        $sessionUuid = $userToken->getSessionUuid();
+        if ($this->userTokenORMService->consume($userToken) === FALSE) {
+            return NULL;
+        }
+        return [
+            "user" => $user,
+            ...$this->_createTokens($user, $sessionUuid),
+            "role" => $this->getRoleFrontName($user),
+        ];
     }
 
     /**
-     * Get info from JWT to check in our database if it's expirated nor too soon
-     * @param string $jwt
-     * @param bool $addUserToken
-     * @return array[
-     * "user" => UserEntity|null,
-     * "userToken" => UserTokenEntity|null
-     * ]
+     * Signature and expiration checked by the JWT library, then the token row and its user in one query.
+     * The result is kept for the request, the authenticator and the services check the same JWT.
+     * @return array{user: UserEntity|null, userToken: UserTokenEntity|null}
      */
     public function checkJWT(string $jwt, bool $addUserToken = FALSE): array
     {
-        $response = ["user" => NULL, "userToken" => NULL];
-        [
-            "algo" =>  $JWT_ALGO,
-            "secret" =>  $JWT_SECRET,
-        ] = $this->_getJWTParam();
-        $JWT_KEY = new Key($JWT_SECRET, $JWT_ALGO);
-        $decodedJwt = (array)JWT::decode($jwt, $JWT_KEY);
-        [
-            "username" => $username,
-            "token" => $token,
-        ] = $decodedJwt;
-        $currentDateTime = new DateTime();
-        $userEntity = $this->userORMService->findByUserIdentifiant($username);
-        if ($userEntity === NULL) {
-            return $response;
+        if (isset($this->checkedJwt[$jwt]) === FALSE) {
+            $this->checkedJwt = [$jwt => $this->_checkJWT($jwt)];
         }
-        $userToken = $this->userTokenORMService->findByUserAndToken($userEntity, $token);
-        if ($userToken === NULL) {
-            return $response;
-        }
-        $createdDateTime = $userToken->getCreatedAt();
-        $expirationDateTime = $userToken->getExpiratedAt();
-        if ($createdDateTime === NULL || $expirationDateTime === NULL) {
-            throw new RuntimeException("Some mandatory datetime are missing from UserToken");
-        }
-        if ($createdDateTime > $currentDateTime || $expirationDateTime < $currentDateTime) {
-            return $response;
-        }
-        $response["user"] = $userEntity;
-        if ($addUserToken === TRUE) {
-            $response["userToken"] = $userToken;
+        $response = $this->checkedJwt[$jwt];
+        if ($addUserToken === FALSE) {
+            $response["userToken"] = NULL;
         }
         return $response;
     }
@@ -257,38 +154,78 @@ class Auth
         return $user->setPassword($this->_createPassword($user, $plainPassword));
     }
 
-    /**
-     * @param UserTokenEntity $userToken
-     * @return void
-     */
     public function logout(UserTokenEntity $userToken): void
     {
-        $this->userORMService->remove($userToken);
-        $this->userORMService->flush();
+        $this->userTokenORMService->remove($userToken);
+        $this->userTokenORMService->flush();
     }
 
     /**
-     * Used every time the user go to a protected route (route needed an auth)
-     * We create a new UserTracking entity to see if he changes some static info (ip, location etc...)
-     * And we also add some time to the token to be expirated after $userTokenDuration
-     * So if the user use regularly this token he can use it forever
-     * @param UserTokenEntity $userToken
-     * @return void
+     * After a password change, every other device has to log in again
      */
-    public function extendUserTokenAndCreateUserTracking(UserTokenEntity $userToken): void
+    public function revokeOtherSessions(UserEntity $user, ?UserTokenEntity $current): void
     {
+        $this->userTokenORMService->deleteByUser($user, $current);
+    }
+
+    public function getRoleFrontName(UserEntity $user): string
+    {
+        $userMaxRole = $this->getMaxRole($user->getRoles());
+        return $this->param->get($userMaxRole);
+    }
+
+    private function _checkJWT(string $jwt): array
+    {
+        $response = ["user" => NULL, "userToken" => NULL];
         try {
-            $userTracking = $this->userTrackingEntityService->createEntity();
-            $expDatetime = new DateTime();
-            $expDatetime->modify($this->userTokenDuration);
-            $userToken->setExpiratedAt($expDatetime)
-                ->incrementNbUsage()
-                ->addUserTracking($userTracking);
-            $userTracking->setUserToken($userToken);
-            $this->userORMService->persist($userToken);
-            $this->userORMService->persist($userTracking);
-            $this->userORMService->flush();
-        } catch (\Exception $e) {
+            $payload = (array)JWT::decode($jwt, new Key($this->param->get("JWT_SECRET"), $this->param->get("JWT_ALGO")));
+        } catch (Throwable) {
+            return $response;
         }
+        if (empty($payload["jti"]) === TRUE || is_string($payload["jti"]) === FALSE) {
+            return $response;
+        }
+        $userToken = $this->userTokenORMService->findActiveByJti($payload["jti"]);
+        if ($userToken === NULL) {
+            return $response;
+        }
+        return ["user" => $userToken->getUser(), "userToken" => $userToken];
+    }
+
+    /**
+     * @return array{jwt: string, refreshToken: string}
+     * @throws JsonException
+     */
+    private function _createTokens(UserEntity $user, Uuid $sessionUuid): array
+    {
+        $now = new DateTime();
+        $accessExpiresAt = (clone $now)->modify(self::ACCESS_TOKEN_DURATION);
+        $jti = bin2hex(random_bytes(32));
+        $refreshToken = bin2hex(random_bytes(32));
+        $userToken = (new UserTokenEntity())
+            ->setUser($user)
+            ->setSessionUuid($sessionUuid)
+            ->setJti($jti)
+            ->setRefreshTokenHash($this->_hash($refreshToken))
+            ->setAccessExpiresAt($accessExpiresAt)
+            ->setRefreshExpiresAt((clone $now)->modify(self::REFRESH_TOKEN_DURATION));
+        $this->userTokenORMService->persist($userToken);
+        $fingerprint = $this->userTrackingEntityService->getFingerprint();
+        if ($this->userTokenORMService->findLastFingerprint($sessionUuid) !== $fingerprint) {
+            $this->userTokenORMService->persist($this->userTrackingEntityService->createEntity($user, $sessionUuid, $fingerprint));
+        }
+        $this->userTokenORMService->flush();
+        $jwt = JWT::encode([
+            "jti" => $jti,
+            "iat" => $now->getTimestamp(),
+            "nbf" => $now->getTimestamp(),
+            "exp" => $accessExpiresAt->getTimestamp(),
+        ], $this->param->get("JWT_SECRET"), $this->param->get("JWT_ALGO"));
+        return ["jwt" => $jwt, "refreshToken" => $refreshToken];
+    }
+
+    private function _hash(string $token): string
+    {
+        return hash("sha256", $token);
     }
 }

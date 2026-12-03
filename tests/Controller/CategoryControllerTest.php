@@ -8,29 +8,22 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CategoryControllerTest extends AbstractWebTestCase
 {
-    private string $baseUrl = "/category";
-
     /**
      * @throws JsonException
      */
-    public function testCategoryBase(): void
+    public function testBaseRouteNotFound(): void
     {
-        static::expectRouteNotFound($this->baseUrl);
+        $this->assertStatus(Response::HTTP_NOT_FOUND, self::REQUEST_GET, "/category");
     }
 
     /**
      * @throws JsonException
      */
-    public function testCategoryGetAllWithoutAuth(): void
+    public function testGetAll(): void
     {
-        static::expectRouteUnauthorized($this->baseUrl . "/all");
-    }
-
-    /**
-     * @throws JsonException
-     */
-    public function testCategoryGetAllWithAuth(): void
-    {
-        static::getAllProtected($this->baseUrl . "/all", "category");
+        $items = $this->assertProtectedList("/category/all", "category");
+        $monster = array_values(array_filter($items, fn(array $item) => $item["slugNameEn"] === "monster"))[0];
+        self::assertSame("Monstre", $monster["nameFr"]);
+        self::assertContains("link", array_column($monster["subCategories"], "slugNameEn"));
     }
 }

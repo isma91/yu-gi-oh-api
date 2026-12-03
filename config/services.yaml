@@ -61,3 +61,8 @@ services:
         class: App\EventListener\ExceptionListener
         tags:
             - { name: kernel.event_listener, event: kernel.exception }
+
+when@test:
+    parameters:
+        # picture folders are derived from the YGOPRODeck id, the tests must never touch the real ones
+        CARD_UPLOAD_DIR: '%UPLOAD_DIR%/card_test'

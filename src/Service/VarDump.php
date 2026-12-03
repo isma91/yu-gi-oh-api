@@ -2,171 +2,121 @@
 
 namespace App\Service;
 
+use DateTimeInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
+use UnitEnum;
 
-/**
- * Custom dump of var for Log purpose
- */
 final class VarDump
 {
-    /**
-     * Add a number of space to the string
-     * @param int $num
-     * @return string
-     */
-    public function addSpace(int $num): string
-    {
-        return str_repeat(" ", $num);
-    }
+    private const MAX_STRING_LENGTH = 300;
+    private const MAX_ARRAY_ITEM = 20;
+    private const MAX_DEPTH = 3;
+    private const MASK = '"***"';
 
-    public function null(int $space = 0): string
+    public function isSensitiveKey(string $key): bool
     {
-        return  $this->addSpace($space) . "NULL\n";
-    }
-
-    public function bool($value, int $space = 0): string
-    {
-        $bool = ($value === TRUE) ? "true" : "false";
-        return  $this->addSpace($space) . "bool(" . $bool . ")" . "\n";
-    }
-
-    public function string($value, int $space = 0): string
-    {
-        return  $this->addSpace($space) . 'string(' . strlen($value) . ') "' . $value . '"' . "\n";
-    }
-
-    public function int($value, int $space = 0): string
-    {
-        return  $this->addSpace($space) . "int(" . $value . ")\n";
-    }
-
-    public function float($value, int $space = 0): string
-    {
-        return  $this->addSpace($space) . "float(" . $value . ")\n";
+        return preg_match('/pass(word)?|secret/i', $key) === 1;
     }
 
     /**
-     * Display array key and value, use it recursively for array in array
-     * @param $value
-     * @param int $space
-     * @param string $text
-     * @return string
+     * One line representation of any value, long string and big array are shortened
      */
-    public function array($value, int $space = 0, string $text = ""): string
+    public function varDump(mixed $value, int $depth = 0): string
     {
-        if (empty($value)) {
-            return $this->addSpace($space) . "array(0) {}\n";
+        return match (TRUE) {
+            $value === NULL => "null",
+            is_bool($value) => $value ? "true" : "false",
+            is_int($value), is_float($value) => (string)$value,
+            is_string($value) => $this->string($value),
+            is_array($value) => $this->array($value, $depth),
+            is_object($value) => $this->object($value, $depth),
+            default => get_debug_type($value),
+        };
+    }
+
+    public function string(string $value): string
+    {
+        $length = mb_strlen($value);
+        if ($length > self::MAX_STRING_LENGTH) {
+            $value = sprintf("%s...(+%d chars)", mb_substr($value, 0, self::MAX_STRING_LENGTH), $length - self::MAX_STRING_LENGTH);
         }
-        $text .= $this->addSpace($space) . "array(" . count($value) . ") {\n";
-        $space += 2;
-        foreach ($value as $value_key => $value_value) {
-            if (is_int($value_key)) {
-                $text .= $this->addSpace($space) . "[" . $value_key . "] => ";
-            } else {
-                $text .= $this->addSpace($space) . "'" . $value_key . "' => ";
-            }
-            $newSpace = $space;
-            if (is_array($value_value) === false) {
-                $newSpace = 0;
-            }
-            $text .= $this->varDump($value_value, $newSpace);
-        }
-        $text .= $this->addSpace($space - 2) . "}\n";
-        return $text;
+        return '"' . str_replace(["\n", "\r"], ['\n', ''], $value) . '"';
     }
 
-    /**
-     * Display UploadedFile information as array
-     * @param UploadedFile $file
-     * @return array
-     */
+    public function array(array $value, int $depth = 0): string
+    {
+        if (empty($value) === TRUE) {
+            return "[]";
+        }
+        if ($depth >= self::MAX_DEPTH) {
+            return sprintf("[...%d items]", count($value));
+        }
+        $isList = array_is_list($value);
+        $items = [];
+        foreach (array_slice($value, 0, self::MAX_ARRAY_ITEM, TRUE) as $key => $item) {
+            $itemDump = is_string($key) && $this->isSensitiveKey($key) ? self::MASK : $this->varDump($item, $depth + 1);
+            $items[] = $isList === TRUE ? $itemDump : sprintf("%s: %s", $key, $itemDump);
+        }
+        if (count($value) > self::MAX_ARRAY_ITEM) {
+            $items[] = sprintf("...+%d items", count($value) - self::MAX_ARRAY_ITEM);
+        }
+        return "[" . implode(", ", $items) . "]";
+    }
+
+    public function object(object $value, int $depth = 0): string
+    {
+        if ($value instanceof DateTimeInterface) {
+            return $value->format("Y-m-d H:i:s");
+        }
+        if ($value instanceof UnitEnum) {
+            return get_class($value) . "::" . $value->name;
+        }
+        if ($value instanceof Request) {
+            return sprintf(
+                "Request(%s %s, %s)",
+                $value->getMethod(),
+                $value->getRequestUri(),
+                $this->array($this->getRequestParameters($value), $depth + 1)
+            );
+        }
+        if ($value instanceof UploadedFile) {
+            return "UploadedFile" . $this->array($this->parseInfoFromUploadedFile($value), $depth + 1);
+        }
+        if (method_exists($value, "getId") === TRUE) {
+            return sprintf("%s#%s", get_class($value), $value->getId() ?? "new");
+        }
+        return get_class($value);
+    }
+
     public function parseInfoFromUploadedFile(UploadedFile $file): array
     {
         $filePathName = $file->getPathname();
-        $isExist = file_exists($filePathName);
-        $fileSize = $isExist === true  ? $file->getSize() : "file_not_found";
         return [
             "name" => $file->getClientOriginalName(),
-            "size" => $fileSize,
+            "size" => file_exists($filePathName) === TRUE ? $file->getSize() : "file_not_found",
             "type" => $file->getClientMimeType(),
-            "tmp_name" => $filePathName,
-            "error" => $file->getError()
+            "error" => $file->getError(),
         ];
     }
 
     /**
-     * Display all parameter from Request, include file and JWT to blame
-     * @param Request $request
-     * @return array
+     * All parameters from Request, include file and JWT to blame
      */
     public function getRequestParameters(Request $request): array
     {
-        $headers = $request->headers;
-        $jwt = "";
-        if ($headers->has('Authorization') === true) {
-            $jwt = str_replace("Bearer ", '', $headers->get('Authorization'));
-        }
-        $parameters = $request->request->all();
-        $fileRequest = $request->files->all();
-        foreach ($fileRequest as $fieldName => $fileArray) {
-            foreach ($fileArray as $file) {
-                $fileInfo = $this->parseInfoFromUploadedFile($file);
-                $parameters[$fieldName][] = $fileInfo;
+        $parameters = [...$request->query->all(), ...$request->request->all()];
+        foreach ($request->files->all() as $fieldName => $files) {
+            foreach (is_array($files) ? $files : [$files] as $file) {
+                if ($file instanceof UploadedFile) {
+                    $parameters[$fieldName][] = $this->parseInfoFromUploadedFile($file);
+                }
             }
         }
-        $parameters["JWT"] = $jwt;
+        $authorization = $request->headers->get("Authorization");
+        if ($authorization !== NULL) {
+            $parameters["JWT"] = str_replace("Bearer ", "", $authorization);
+        }
         return $parameters;
-    }
-
-    /**
-     * Display basic information for object
-     * @param $value
-     * @param int $space
-     * @return string
-     */
-    public function object($value, int $space = 0): string
-    {
-        if ($value instanceof \DateTime) {
-            $strDate = $value->format("Y-m-d H:i:s");
-            return $this->addSpace($space) . "DateTime(" . $strDate . ")\n";
-        }
-
-        if ($value instanceof Request) {
-            return  $this->addSpace($space) . "Request : \n". $this->varDump($this->getRequestParameters($value)) . "\n";
-        }
-
-        if ($value instanceof UploadedFile) {
-            return $this->addSpace($space) . "UploadedFile : \n" . $this->varDump($this->parseInfoFromUploadedFile($value)) . "\n";
-        }
-
-        return $this->addSpace($space) . "Object : " . get_class($value) . "\n";
-    }
-
-    /**
-     * Use other function from value type
-     * @param $value
-     * @param int $space
-     * @param string $text
-     * @return string
-     */
-    public function varDump($value, int $space = 0, string $text = ""): string
-    {
-        if (is_array($value) === true) {
-            $text .= $this->array($value, $space, $text);
-        } elseif (is_bool($value) === true) {
-            $text .= $this->bool($value, $space);
-        } elseif (is_float($value) === true) {
-            $text .= $this->float($value, $space);
-        } elseif (is_int($value) === true) {
-            $text .= $this->int($value, $space);
-        } elseif (is_null($value) === true) {
-            $text .= $this->null($space);
-        } elseif (is_object($value) === true) {
-            $text .= "";
-        } elseif (is_string($value) === true) {
-            $text .= $this->string($value, $space);
-        }
-        return $text;
     }
 }

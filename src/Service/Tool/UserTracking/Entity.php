@@ -2,13 +2,24 @@
 
 namespace App\Service\Tool\UserTracking;
 
-use App\Service\Maxmind as MaxmindService;
+use App\Entity\User as UserEntity;
 use App\Entity\UserTracking as UserTrackingEntity;
+use App\Service\Maxmind as MaxmindService;
 use JsonException;
 use Symfony\Component\Uid\Uuid;
 
 class Entity
 {
+    private const IP_KEYS = ["REMOTE_ADDR", "HTTP_X_FORWARDED_FOR", "HTTP_REMOTE_IP"];
+    private const INFO_KEYS = [
+        ...self::IP_KEYS,
+        "HTTP_USER_AGENT",
+        "HTTP_ACCEPT_LANGUAGE",
+        "HTTP_ACCEPT_ENCODING",
+        "HTTP_REFERER",
+        "HTTP_X_FORWARDED_PROTO",
+    ];
+
     private MaxmindService $maxmindService;
 
     public function __construct(MaxmindService $maxmindService)
@@ -17,84 +28,49 @@ class Entity
     }
 
     /**
-     * Create an array with some user info from server and with the help of Maxmind
-     * @return string[]
+     * Same device and network gives the same fingerprint, computed without any geoip lookup
+     * @throws JsonException
      */
-    private function _createUserTrackingInfo(): array
+    public function getFingerprint(): string
     {
-        $ip1 = $_SERVER['REMOTE_ADDR'] ?? "";
-        $ip2 = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? "";
-        $ip3 = $_SERVER['HTTP_REMOTE_IP'] ?? "";
-        if (($ip1 === $ip2) && ($ip2 === $ip3)) {
-            $ip = $ip1;
-        } else {
-            $ip = sprintf("%s-%s-%s", $ip1, $ip2, $ip3);
-        }
-        $infoKey = [
-            'REMOTE_ADDR',
-            'HTTP_X_FORWARDED_FOR',
-            'HTTP_REMOTE_IP',
-            'HTTP_USER_AGENT',
-            'HTTP_ACCEPT_LANGUAGE',
-            'HTTP_ACCEPT_ENCODING',
-            'HTTP_REFERER',
-            'HTTP_X_FORWARDED_PROTO',
-        ];
-        $info = [
-            "ip" => $ip
-        ];
-        foreach ($infoKey as $key) {
-            $value = "";
-            if (empty($_SERVER[$key]) === FALSE)  {
-                $value = $_SERVER[$key];
+        $info = $this->_getServerInfo();
+        return hash("sha256", json_encode([
+            "ip" => $info["ip"],
+            "HTTP_USER_AGENT" => $info["HTTP_USER_AGENT"],
+            "HTTP_ACCEPT_LANGUAGE" => $info["HTTP_ACCEPT_LANGUAGE"],
+            "HTTP_ACCEPT_ENCODING" => $info["HTTP_ACCEPT_ENCODING"],
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Geoip lookups are done here only, when the fingerprint of the session changed
+     */
+    public function createEntity(UserEntity $user, Uuid $sessionUuid, string $fingerprint): UserTrackingEntity
+    {
+        $info = $this->_getServerInfo();
+        foreach (self::IP_KEYS as $key) {
+            if ($info[$key] === "") {
+                continue;
             }
-            $info[$key] = $value;
-        }
-        foreach (["REMOTE_ADDR", "HTTP_X_FORWARDED_FOR", "HTTP_REMOTE_IP"] as $item) {
-            $newItem = $item . "_GEOIP";
-            $maxmindResultArray = $this->maxmindService->findAll($info[$item]);
-            foreach ($maxmindResultArray as $key => $value) {
-                $info[$newItem][$key] = $value;
+            foreach ($this->maxmindService->findAll($info[$key]) as $type => $value) {
+                $info[$key . "_GEOIP"][$type] = $value;
             }
+        }
+        return (new UserTrackingEntity())
+            ->setUser($user)
+            ->setSessionUuid($sessionUuid)
+            ->setInfo($info)
+            ->setRoute($_SERVER["REQUEST_URI"] ?? NULL)
+            ->setFingerprint($fingerprint);
+    }
+
+    private function _getServerInfo(): array
+    {
+        $ips = array_unique(array_filter(array_map(fn(string $key) => $_SERVER[$key] ?? "", self::IP_KEYS)));
+        $info = ["ip" => implode("-", $ips)];
+        foreach (self::INFO_KEYS as $key) {
+            $info[$key] = empty($_SERVER[$key]) === FALSE ? $_SERVER[$key] : "";
         }
         return $info;
-    }
-
-    /**
-     * Create fingerprint to see if a user is the same
-     * @param array $userTrackingInfo
-     * @return string
-     * @throws JsonException
-     */
-    private function _createFingerprint(array $userTrackingInfo): string
-    {
-        $infoFingerprint = [
-            "ip" => $userTrackingInfo["ip"],
-            "HTTP_USER_AGENT" => $userTrackingInfo["HTTP_USER_AGENT"],
-            "HTTP_ACCEPT_LANGUAGE" => $userTrackingInfo['HTTP_ACCEPT_LANGUAGE'],
-            "HTTP_ACCEPT_ENCODING" => $userTrackingInfo['HTTP_ACCEPT_ENCODING'],
-        ];
-        return hash('sha256', json_encode($infoFingerprint, JSON_THROW_ON_ERROR));
-    }
-
-    /**
-     * @return UserTrackingEntity
-     * @throws JsonException
-     */
-    public function createEntity(): UserTrackingEntity
-    {
-        $currentDate = new \DateTime();
-        $userTracking = new UserTrackingEntity();
-        $userTrackingInfo = $this->_createUserTrackingInfo();
-        $route = NULL;
-        if (empty($_SERVER["REQUEST_URI"]) === FALSE) {
-            $route = $_SERVER["REQUEST_URI"];
-        }
-        return $userTracking->setUuid(Uuid::v7())
-            ->setInfo($userTrackingInfo)
-            ->setRoute($route)
-            ->setFingerprint($this->_createFingerprint($userTrackingInfo))
-            ->setCreatedAt($currentDate)
-            ->setUpdatedAt($currentDate);
     }
 }

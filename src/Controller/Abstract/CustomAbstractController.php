@@ -126,4 +126,15 @@ abstract class CustomAbstractController extends AbstractController
         $this->loggerService->setLevel(LoggerService::INFO)
             ->writeInfoFromDebugBacktrace();
     }
+
+    /**
+     * Response of a service with error, errorDebug, httpCode and the data in $field
+     */
+    public function sendResult(array $result, string $successMessage, ?string $field = NULL): JsonResponse
+    {
+        if ($result["error"] !== "") {
+            return $this->sendError($result["error"], $result["errorDebug"], NULL, $result["httpCode"] ?? Response::HTTP_BAD_REQUEST);
+        }
+        return $this->sendSuccess($successMessage, $field === NULL ? NULL : [$field => $result[$field]]);
+    }
 }

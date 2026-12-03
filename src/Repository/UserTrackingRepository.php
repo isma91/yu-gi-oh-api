@@ -5,6 +5,7 @@ namespace App\Repository;
 use App\Entity\UserTracking;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * @extends ServiceEntityRepository<UserTracking>
@@ -19,6 +20,19 @@ class UserTrackingRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, UserTracking::class);
+    }
+
+    public function findLastFingerprint(Uuid $sessionUuid): ?string
+    {
+        $result = $this->createQueryBuilder("t")
+            ->select("t.fingerprint")
+            ->where("t.sessionUuid = :sessionUuid")
+            ->setParameter("sessionUuid", $sessionUuid, "uuid")
+            ->orderBy("t.id", "DESC")
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+        return $result["fingerprint"] ?? NULL;
     }
 
     //    /**

@@ -55,6 +55,7 @@ class GeoIpCheck extends Command
     private LoggerService $loggerService;
     private Filesystem $filesystem;
     private MaxmindVersionEntity $maxmindVersionEntity;
+    private MaxmindVersionRepository $maxmindVersionRepository;
     protected static $defaultName = 'app:geo-ip';
 
     public function __construct(
@@ -68,19 +69,12 @@ class GeoIpCheck extends Command
         $this->em = $em;
         $this->param = $param;
         $this->guzzleClient = new GuzzleClient([
-            "allow_redirect" => TRUE,
+            "allow_redirects" => TRUE,
             "http_errors" => TRUE,
         ]);
         $this->filesystem = $filesystem;
-        $result = $maxmindVersionRepository->findBy([], ["id" => "DESC"], 1, 0);
-        if (empty($result) === TRUE) {
-            $this->maxmindVersionEntity = new MaxmindVersionEntity();
-            $this->maxmindVersionEntity->setCreatedAt(new DateTime())->setUpdatedAt(new DateTime());
-        } else {
-            $this->maxmindVersionEntity = $result[0];
-        }
+        $this->maxmindVersionRepository = $maxmindVersionRepository;
         $this->loggerService = $loggerService;
-        $this->loggerService->setLevel(LoggerService::ERROR)->setIsCron(TRUE);
         parent::__construct();
     }
 
@@ -106,7 +100,7 @@ class GeoIpCheck extends Command
         try {
             $dateTime = new DateTime($dateString);
         } catch (Exception $e) {
-            $this->loggerService->addLog(
+            $this->loggerService->setIsCron(TRUE)->addLog(
                 sprintf("DateTime not valid with dateString => %s for maxmind field => %s", $dateString, $field)
             );
         }
@@ -197,13 +191,13 @@ class GeoIpCheck extends Command
     protected function compareChecksum(string $type, string $databasePath, string $checksumPath): bool
     {
         if ($this->filesystem->exists($databasePath) === FALSE) {
-            $this->loggerService->addLog(
+            $this->loggerService->setIsCron(TRUE)->addLog(
                 sprintf("Maxmind database for '%s' in '%s' not exist", $type, $databasePath)
             );
             return FALSE;
         }
         if ($this->filesystem->exists($checksumPath) === FALSE) {
-            $this->loggerService->addLog(
+            $this->loggerService->setIsCron(TRUE)->addLog(
                 sprintf(
                     "Checksum file in '%s' for Maxmind database for '%s' in '%s' not exist",
                     $checksumPath,
@@ -279,7 +273,7 @@ class GeoIpCheck extends Command
                 try {
                     $dateTime = new DateTime($newDateTimeArray[0]);
                 } catch (Exception $e) {
-                    $this->loggerService->addLog(
+                    $this->loggerService->setIsCron(TRUE)->addLog(
                         sprintf(
                             "DateTime not valid with dateString => %s for maxmind type => %s",
                             $newDateTimeArray[0],
@@ -296,6 +290,7 @@ class GeoIpCheck extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         try {
+            $this->maxmindVersionEntity = $this->maxmindVersionRepository->findOneBy([], ["id" => "DESC"]) ?? new MaxmindVersionEntity();
             $needPersist = FALSE;
             foreach ($this->maxmindInfoArray as $type => $infoArray) {
                 try {
@@ -305,11 +300,10 @@ class GeoIpCheck extends Command
                     $currentDbVersion = $this->maxmindVersionEntity->$methodName();
                     if ($currentDbVersion === NULL || $this->filesystem->exists($filePath) === FALSE) {
                         $needUpdate = TRUE;
-                        $needPersist = TRUE;
                     } else {
                         $latestVersion = $this->getLatestVersion($type);
                         if ($latestVersion === NULL) {
-                            $this->loggerService->addLog(
+                            $this->loggerService->setIsCron(TRUE)->addLog(
                                 sprintf("Can't get the latest version of type '%s'", $type)
                             );
                         } else {
@@ -319,17 +313,17 @@ class GeoIpCheck extends Command
                     if ($needUpdate === TRUE) {
                         $databaseFilePath = $this->downloadDatabase($type);
                         if ($databaseFilePath === NULL) {
-                            $this->loggerService->addLog(sprintf("Fail to download database type '%s'", $type));
+                            $this->loggerService->setIsCron(TRUE)->addLog(sprintf("Fail to download database type '%s'", $type));
                             continue;
                         }
                         $checksumFilePath = $this->downloadChecksum($type);
                         if ($checksumFilePath === NULL) {
-                            $this->loggerService->addLog(sprintf("Fail to download checksum type '%s'", $type));
+                            $this->loggerService->setIsCron(TRUE)->addLog(sprintf("Fail to download checksum type '%s'", $type));
                             continue;
                         }
                         $goodChecksum = $this->compareChecksum($type, $databaseFilePath, $checksumFilePath);
                         if ($goodChecksum === FALSE) {
-                            $this->loggerService->addLog(
+                            $this->loggerService->setIsCron(TRUE)->addLog(
                                 sprintf(
                                     "Checksum fail for type '%s' database in '%s' and checksum in '%s'",
                                     $type,
@@ -341,9 +335,10 @@ class GeoIpCheck extends Command
                         }
                         $this->extractFile($databaseFilePath, $type);
                         $this->filesystem->remove([$databaseFilePath, $checksumFilePath]);
+                        $needPersist = TRUE;
                     }
                 } catch (GuzzleException|Exception $e) {
-                    $this->loggerService->setException($e)
+                    $this->loggerService->setIsCron(TRUE)->setException($e)
                         ->addErrorExceptionOrTrace();
                     continue;
                 }
@@ -353,7 +348,7 @@ class GeoIpCheck extends Command
                 $this->em->flush();
             }
         } catch (Exception $e) {
-            $this->loggerService->setException($e)
+            $this->loggerService->setIsCron(TRUE)->setException($e)
                 ->addErrorExceptionOrTrace();
             return Command::FAILURE;
         }
